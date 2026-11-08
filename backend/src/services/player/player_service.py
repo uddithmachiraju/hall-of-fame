@@ -1,77 +1,69 @@
-from dataclasses import asdict
-
-from src.schemas.leaderboards import BoardSpecification, BoardStanding
-from src.config.settings import settings
-from src.config.logging import get_logger
-from src.schemas.scores import SubmitScoreRequest, SubmitScoreResponse
-from motor.motor_asyncio import AsyncIOMotorDatabase
-from redis.asyncio import Redis, RedisError
-from bson import ObjectId
 import json
+from dataclasses import asdict
 from datetime import datetime, timezone
-from typing import Callable, Awaitable
-from pymongo.errors import PyMongoError
-from src.services.leaderboard.leaderboard_service import build_leaderboard_specs, BUCKET_BITS, SCORE_SHIFT, MAX_SCORE, MAX_BUCKET
-from bson import json_util
 
+from bson import ObjectId
+from motor.motor_asyncio import AsyncIOMotorDatabase
+from pymongo.errors import PyMongoError
+from redis.asyncio import Redis, RedisError
+
+from src.config.logging import get_logger
+from src.config.settings import settings
+from src.schemas.leaderboards import BoardSpecification, BoardStanding
+from src.schemas.scores import SubmitScoreRequest, SubmitScoreResponse
+from src.services.leaderboard.leaderboard_service import (
+    MAX_BUCKET,
+    MAX_SCORE,
+    SCORE_SHIFT,
+    build_leaderboard_specs,
+)
+from src.utils.cache import _get_cache_or_load
 
 logger = get_logger(__name__)
 
 
-async def _cached(redis: Redis, key: str, ttl: int, loader: Callable[[], Awaitable[dict | None]]) -> dict | None:
-    """Read-through JSON cache. Cache failures degrade to a DB read, never to an error."""
-
-    try:
-        raw = await redis.get(key)
-        if raw is not None:
-            return json_util.loads(raw)
-    except Exception as e:
-        logger.error("redis_error", error=str(e))
-
-    # If not found in cache, load the value using the loader function.
-    value = await loader()
-    try:
-        await redis.set(key, json_util.dumps(value), ex=ttl if value is not None else 30)
-    except Exception as e:
-        logger.error("redis_error", error=str(e))
-    return value
-
 async def _get_player_standings(redis: Redis, boards: list[BoardSpecification], player_id: str) -> list[BoardStanding]:
-    """Fetches the player's standings for the given leaderboard specifications."""
 
     async with redis.pipeline(transaction=False) as pipe:
         for board in boards:
             pipe.zscore(board.key, player_id)
-            pipe.zrank(board.key, player_id)
+            pipe.zrevrank(board.key, player_id)
+
         results = await pipe.execute()
 
-    out = []
+    standings = []
+
     for i, board in enumerate(boards):
-        composite, rank = results[2 * i], results[2 * i + 1]
-        out.append(
+        composite = results[2 * i]
+        rank = results[2 * i + 1]
+
+        standings.append(
             BoardStanding(
                 board_key=board.key,
-                score=int(composite) if composite is not None else 0,
-                scope=board.scope,
                 rank=int(rank) + 1 if rank is not None else None,
-                period_type=board.period_type
+                scope=board.scope,
+                score=int(composite // SCORE_SHIFT) if composite is not None else 0,
+                period_type=board.period_type,
             )
         )
-    return out
 
-async def submit_score(player_id: str, score_request: SubmitScoreRequest, db: AsyncIOMotorDatabase, redis: Redis):
+    return standings
+
+
+async def submit_score(
+    player_id: str, score_request: SubmitScoreRequest, db: AsyncIOMotorDatabase, redis: Redis
+) -> SubmitScoreResponse:
     """Submits a new score for a player."""
 
     # Ensure game and player are active and valid.
     try:
         # Check if the game exists and is active
-        game = await _cached(
-            redis, f"game:{score_request.game_id}", settings.REDIS_CACHE_TTL,
+        game = await _get_cache_or_load(
+            redis,
+            f"game:{score_request.game_id}",
+            settings.REDIS_CACHE_TTL,
             lambda: db.games.find_one(
-                {
-                    "slug": score_request.game_id,
-                    "is_active": True
-                },
+                {"slug": score_request.game_id, "is_active": True},
             ),
         )
         if not game:
@@ -83,13 +75,12 @@ async def submit_score(player_id: str, score_request: SubmitScoreRequest, db: As
             raise ValueError("Game is inactive")
 
         # Check if the player exists and is active
-        player = await _cached(
-            redis, f"player:{player_id}", settings.REDIS_CACHE_TTL,
+        player = await _get_cache_or_load(
+            redis,
+            f"player:{player_id}",
+            settings.REDIS_CACHE_TTL,
             lambda: db.users.find_one(
-                {
-                    "_id": ObjectId(player_id),
-                    "is_active": True
-                },
+                {"_id": ObjectId(player_id), "is_active": True},
             ),
         )
 
@@ -113,42 +104,57 @@ async def submit_score(player_id: str, score_request: SubmitScoreRequest, db: As
     # Generate the leaderboard keys to be updated, including the event-specific leaderboard and the general event leaderboard.
     keys = [f"lb:idem:{str(score_request.event_id)}", "lb.events", *(b.key for b in boards)]
     args: list = [
-        7 * 24 * 3600, score_request.points, player_id, SCORE_SHIFT, MAX_SCORE, MAX_BUCKET,
-        str(score_request.event_id), score_request.game_id, now.isoformat(), json.dumps([b.key for b in boards]),
+        7 * 24 * 3600,
+        score_request.points,
+        player_id,
+        SCORE_SHIFT,
+        MAX_SCORE,
+        MAX_BUCKET,
+        str(score_request.event_id),
+        score_request.game_id,
+        now.isoformat(),
+        json.dumps([b.key for b in boards]),
     ]
 
     for b in boards:
         args += [b.bucket, b.expire_at]
 
     try:
-        script = redis.register_script(
-            open("src/lua_scripts/apply_leaderboard_event.lua").read()
-        )
+        script = redis.register_script(open("src/lua_scripts/apply_leaderboard_event.lua").read())
 
         reply = await script(keys=keys, args=args)
 
         if int(reply[0]) == 0:
             standings = await _get_player_standings(redis, boards, player_id)
 
-            logger.info("score_duplicate", player_id=player_id, game_id=score_request.game_id, event_id=str(score_request.event_id))
-
-            return SubmitScoreResponse(
-                event_id=score_request.event_id,
-                duplicate=True,
-                standings=standings
+            logger.info(
+                "score_duplicate",
+                player_id=player_id,
+                game_id=score_request.game_id,
+                event_id=str(score_request.event_id),
             )
+
+            return SubmitScoreResponse(event_id=score_request.event_id, duplicate=True, standings=standings)
 
     except RedisError as exc:
         logger.error("score_redis_error", game_id=score_request.game_id, player_id=player_id, error=str(exc))
         raise ValueError("Temporarily unavailable.") from exc
 
     standings = [
-        BoardStanding(b.key, int(reply[1 + 2 * i]), b.scope, int(reply[2 + 2 * i]), b.period_type)
+        BoardStanding(
+            b.key,
+            int(reply[2 + 2 * i]),
+            b.scope,
+            int(reply[1 + 2 * i]),
+            b.period_type,
+        )
         for i, b in enumerate(boards)
     ]
-    logger.info("score_submitted", player_id=player_id, game_id=score_request.game_id, event_id=score_request.event_id, standings=[asdict(s) for s in standings])
-    return SubmitScoreResponse(
+    logger.info(
+        "score_submitted",
+        player_id=player_id,
+        game_id=score_request.game_id,
         event_id=score_request.event_id,
-        duplicate=False,
-        standings=standings
+        standings=[asdict(s) for s in standings],
     )
+    return SubmitScoreResponse(event_id=score_request.event_id, duplicate=False, standings=standings)

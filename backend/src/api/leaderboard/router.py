@@ -1,0 +1,32 @@
+from fastapi import APIRouter, Depends
+from motor.motor_asyncio import AsyncIOMotorDatabase
+from redis.asyncio import Redis
+
+from src.config.logging import get_logger
+from src.core.auth import require_role
+from src.core.redis import get_redis_client
+from src.db.mongo_db import get_db
+from src.schemas.leaderboards import LeaderboardResponse
+from src.services.leaderboard import leaderboard_service
+
+logger = get_logger(__name__)
+
+router = APIRouter()
+
+
+@router.get("/{game_id}/leaderboard")
+async def get_leaderboard(
+    game_id: str,
+    db: AsyncIOMotorDatabase = Depends(get_db),
+    redis: Redis = Depends(get_redis_client),
+    auth: dict = Depends(require_role("user", "admin")),
+    period: str = "daily",
+    scope: str = "global",
+    region_code: str = "",
+    offset: int = 0,
+) -> LeaderboardResponse:
+    """Get the leaderboard for a specific game."""
+
+    return await leaderboard_service.get_leaderboard(
+        game_id=game_id, period="daily", scope="global", region_code="", offset=0, db=db, redis=redis
+    )

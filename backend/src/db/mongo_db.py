@@ -12,56 +12,69 @@ logger = get_logger(__name__)
 
 @lru_cache
 def get_mongo_client() -> AsyncIOMotorClient:
-    """Get a cached instance of the MongoDb client."""
-
     return AsyncIOMotorClient(
         settings.MONGO_URI,
         appname=settings.APP_NAME,
         tz_aware=True,
-        minPoolSize=10,
         maxPoolSize=100,
-        connectTimeoutMS=5000,
-        serverSelectionTimeoutMS=5000,
+        connectTimeoutMS=10000,
+        serverSelectionTimeoutMS=10000,
         waitQueueTimeoutMS=5000,
     )
 
 
 async def get_db() -> AsyncIOMotorDatabase:
-    """Get the MongoDB database instance."""
-
     return get_mongo_client().get_default_database()
 
 
 async def close_db() -> None:
-    """Close the MongoDB client connection."""
-    get_mongo_client().close()
-    logger.info("MongoDB client connection closed.", database=get_mongo_client().get_default_database().name)
+    client = get_mongo_client()
+    database_name = client.get_default_database().name
+
+    client.close()
+    get_mongo_client.cache_clear()
+
+    logger.info(
+        "mongo_client_closed",
+        database=database_name,
+    )
 
 
 async def check_db_health() -> bool:
-    """Check the health of the MongoDB connection."""
+    client = get_mongo_client()
+    database_name = client.get_default_database().name
 
     for attempt in range(1, 3):
         start = time.monotonic()
+
         try:
-            await get_mongo_client().admin.command("ping")
-            latency_ms = (round(time.monotonic() - start) * 1000, 2)
+            await client.admin.command("ping")
+
+            latency_ms = round((time.monotonic() - start) * 1000, 2)
+
             logger.info(
                 "db_health_check_passed",
                 latency=latency_ms,
                 attempt=attempt,
-                database=get_mongo_client().get_default_database().name,
+                database=database_name,
             )
             return True
-        except Exception as e:
-            latency_ms = (round(time.monotonic() - start) * 1000, 2)
+
+        except Exception as exc:
+            latency_ms = round((time.monotonic() - start) * 1000, 2)
+
             logger.warning(
                 "db_health_check_attempt_failed",
-                error=str(e),
+                error=str(exc),
+                error_type=type(exc).__name__,
                 latency=latency_ms,
                 attempt=attempt,
-                database=get_mongo_client().get_default_database().name,
+                database=database_name,
+                exc_info=True,
             )
 
-    logger.error("db_health_check_failed", database=get_mongo_client().get_default_database().name)
+    logger.error(
+        "db_health_check_failed",
+        database=database_name,
+    )
     return False
