@@ -10,7 +10,9 @@ from motor.motor_asyncio import AsyncIOMotorDatabase
 
 from src.config.logging import get_logger
 from src.config.settings import settings
+from src.core.redis import get_redis_client
 from src.db.mongo_db import get_db
+from src.utils.cache import _get_cache_or_load
 
 bearer_scheme = HTTPBearer(auto_error=False)
 logger = get_logger(__name__)
@@ -82,6 +84,8 @@ async def get_current_user(
 ) -> dict:
     """Extract and validate the user ID from the JWT token in the request header."""
 
+    redis = await get_redis_client()
+
     if credentials is None or credentials.scheme.lower() != "bearer":
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid or missing token.")
 
@@ -91,7 +95,13 @@ async def get_current_user(
     if not user_id:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid authnetication credentials.")
 
-    user = await db.users.find_one({"_id": ObjectId(user_id)})
+    # user = await db.users.find_one({"_id": ObjectId(user_id)})
+    user = await _get_cache_or_load(
+        redis=redis,
+        key=f"player:{user_id}",
+        ttl=settings.REDIS_CACHE_TTL,
+        loader=lambda: db.users.find_one({"_id": ObjectId(user_id)}, {"password": 0}),
+    )
 
     if not user:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="User not found")

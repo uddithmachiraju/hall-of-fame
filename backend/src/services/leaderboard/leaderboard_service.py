@@ -36,7 +36,7 @@ def build_leaderboard_specs(
     next_month = (month_start + timedelta(days=32)).replace(day=1)
     iso = week_start.isocalendar()
 
-    # Define the leaderboard periods and their corre    sponding start and end times, as well as the resolution for each period.
+    # Define the leaderboard periods and their core sponding start and end times, and resolution for each period.
     periods = [
         ("all_time", "all", epoch, None, 60),
         ("daily", day_start.strftime("%Y-%m-%d"), day_start, day_start + timedelta(days=1), 1),

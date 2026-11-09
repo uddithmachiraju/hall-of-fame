@@ -1,12 +1,13 @@
-from redis.asyncio import ConnectionPool, Redis
+from redis.asyncio import BlockingConnectionPool, Redis
 
 from src.config.logging import get_logger
 from src.config.settings import settings
 
 logger = get_logger(__name__)
 
-pool = ConnectionPool.from_url(
+pool = BlockingConnectionPool.from_url(
     settings.REDIS_URL,
+    timeout=1,
     encoding="utf-8",
     max_connections=settings.REDIS_MAX_CONNECTIONS,
     decode_responses=True,

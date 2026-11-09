@@ -16,10 +16,12 @@ def get_mongo_client() -> AsyncIOMotorClient:
         settings.MONGO_URI,
         appname=settings.APP_NAME,
         tz_aware=True,
-        maxPoolSize=100,
-        connectTimeoutMS=10000,
-        serverSelectionTimeoutMS=10000,
-        waitQueueTimeoutMS=5000,
+        maxPoolSize=50,
+        minPoolSize=10,
+        connectTimeoutMS=5000,
+        serverSelectionTimeoutMS=5000,
+        waitQueueTimeoutMS=2000,
+        socketTimeoutMS=10000,
     )
 
 

@@ -78,4 +78,5 @@ if __name__ == "__main__":
         log_level=settings.LOG_LEVEL.lower(),
         reload=settings.ENV == "development",
         workers=1,
+        limit_concurrency=500,
     )

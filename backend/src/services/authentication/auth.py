@@ -38,19 +38,34 @@ def verify_password(plain_password: str, hashed_password: str) -> bool:
     return pwd_context.verify(plain_password, hashed_password)
 
 
-async def _store_refresh_token(db: AsyncIOMotorDatabase, jti: str, user_id: str):
+async def _store_refresh_token(db: AsyncIOMotorDatabase, jti: str, user_id: str) -> None:
     """Store the refresh token in the database."""
+    now = datetime.now(timezone.utc)
+    await db.refresh_tokens.insert_one(
+        {
+            "jti": jti,
+            "user_id": user_id,
+            "issued_at": now,
+            "expires_at": now + timedelta(days=settings.JWT_REFRESH_TOKEN_EXPIRE_DAYS),
+            "revoked": False,
+            "replaced_by": None,
+        }
+    )
 
-    token_doc = {
-        "jti": jti,
-        "user_id": user_id,
-        "issued_at": datetime.now(timezone.utc),
-        "expires_at": datetime.now(timezone.utc) + timedelta(days=settings.JWT_REFRESH_TOKEN_EXPIRE_DAYS),
-        "revoked": False,
-        "replaced_by": None,
-    }
 
-    return db.refresh_tokens.insert_one(token_doc)
+# async def _store_refresh_token(db: AsyncIOMotorDatabase, jti: str, user_id: str):
+#     """Store the refresh token in the database."""
+
+#     token_doc = {
+#         "jti": jti,
+#         "user_id": user_id,
+#         "issued_at": datetime.now(timezone.utc),
+#         "expires_at": datetime.now(timezone.utc) + timedelta(days=settings.JWT_REFRESH_TOKEN_EXPIRE_DAYS),
+#         "revoked": False,
+#         "replaced_by": None,
+#     }
+
+#     return db.refresh_tokens.insert_one(token_doc)
 
 
 async def register_user(payload: UserRegisterRequest, db: AsyncIOMotorDatabase) -> UserRegisterResponse:
@@ -176,7 +191,8 @@ async def login_user(payload: UserLoginRequest, request: Request, db: AsyncIOMot
     refresh_token, jti = create_refresh_token(user_id=str(user["_id"]), role=user["role"])
 
     # Store the refresh token in the database
-    asyncio.create_task(_store_refresh_token(db, jti, str(user["_id"])))
+    # asyncio.create_task(_store_refresh_token(db, jti, str(user["_id"])))
+    await _store_refresh_token(db, jti, str(user["_id"]))
 
     logger.info("login_success", email=payload.email, client_ip=client_ip)
 
