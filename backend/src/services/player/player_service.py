@@ -18,6 +18,7 @@ from src.services.leaderboard.leaderboard_service import (
     build_leaderboard_specs,
 )
 from src.utils.cache import _get_cache_or_load
+from src.services.ranking.factory import get_ranking_backend, select_boards
 
 logger = get_logger(__name__)
 
@@ -101,60 +102,82 @@ async def submit_score(
     region = player.get("region_code") or "global"
     boards = build_leaderboard_specs(game_slug=score_request.game_id, now=now, region_code=region)
 
-    # Generate the leaderboard keys to be updated, including the event-specific leaderboard and the general event leaderboard.
-    keys = [f"lb:idem:{str(score_request.event_id)}", "lb.events", *(b.key for b in boards)]
-    args: list = [
-        7 * 24 * 3600,
-        score_request.points,
-        player_id,
-        SCORE_SHIFT,
-        MAX_SCORE,
-        MAX_BUCKET,
-        str(score_request.event_id),
-        score_request.game_id,
-        now.isoformat(),
-        json.dumps([b.key for b in boards]),
-    ]
+    # # Generate the leaderboard keys to be updated, including the event-specific leaderboard and the general event leaderboard.
+    # keys = [f"lb:idem:{str(score_request.event_id)}", "lb.events", *(b.key for b in boards)]
+    # args: list = [
+    #     7 * 24 * 3600,
+    #     score_request.points,
+    #     player_id,
+    #     SCORE_SHIFT,
+    #     MAX_SCORE,
+    #     MAX_BUCKET,
+    #     str(score_request.event_id),
+    #     score_request.game_id,
+    #     now.isoformat(),
+    #     json.dumps([b.key for b in boards]),
+    # ]
 
-    for b in boards:
-        args += [b.bucket, b.expire_at]
+    # for b in boards:
+    #     args += [b.bucket, b.expire_at]
 
-    try:
-        script = redis.register_script(open("src/lua_scripts/apply_leaderboard_event.lua").read())
+    # try:
+    #     script = redis.register_script(open("src/lua_scripts/apply_leaderboard_event.lua").read())
 
-        reply = await script(keys=keys, args=args)
+    #     reply = await script(keys=keys, args=args)
 
-        if int(reply[0]) == 0:
-            standings = await _get_player_standings(redis, boards, player_id)
+    #     if int(reply[0]) == 0:
+    #         standings = await _get_player_standings(redis, boards, player_id)
 
-            logger.info(
-                "score_duplicate",
-                player_id=player_id,
-                game_id=score_request.game_id,
-                event_id=str(score_request.event_id),
-            )
+    #         logger.info(
+    #             "score_duplicate",
+    #             player_id=player_id,
+    #             game_id=score_request.game_id,
+    #             event_id=str(score_request.event_id),
+    #         )
 
-            return SubmitScoreResponse(event_id=score_request.event_id, duplicate=True, standings=standings)
+    #         return SubmitScoreResponse(event_id=score_request.event_id, duplicate=True, standings=standings)
 
-    except RedisError as exc:
-        logger.error("score_redis_error", game_id=score_request.game_id, player_id=player_id, error=str(exc))
-        raise ValueError("Temporarily unavailable.") from exc
+    # except RedisError as exc:
+    #     logger.error("score_redis_error", game_id=score_request.game_id, player_id=player_id, error=str(exc))
+    #     raise ValueError("Temporarily unavailable.") from exc
 
-    standings = [
-        BoardStanding(
-            b.key,
-            int(reply[2 + 2 * i]),
-            b.scope,
-            int(reply[1 + 2 * i]),
-            b.period_type,
-        )
-        for i, b in enumerate(boards)
-    ]
-    logger.info(
-        "score_submitted",
+    # standings = [
+    #     BoardStanding(
+    #         b.key,
+    #         int(reply[2 + 2 * i]),
+    #         b.scope,
+    #         int(reply[1 + 2 * i]),
+    #         b.period_type,
+    #     )
+    #     for i, b in enumerate(boards)
+    # ]
+
+    boards = select_boards(build_leaderboard_specs(game_slug=score_request.game_id, now=now, region_code=region))
+
+
+    result = await get_ranking_backend(db, redis).apply_event(
+        event_id=str(score_request.event_id),
         player_id=player_id,
         game_id=score_request.game_id,
-        event_id=score_request.event_id,
-        standings=[asdict(s) for s in standings],
+        points=score_request.points,
+        boards=boards,
+        now=now,
     )
-    return SubmitScoreResponse(event_id=score_request.event_id, duplicate=False, standings=standings)
+
+    if result.duplicate:
+        logger.info(
+            "score_duplicate",
+            player_id=player_id,
+            game_id=score_request.game_id,
+            event_id=str(score_request.event_id),
+        )
+        return SubmitScoreResponse(event_id=score_request.event_id, duplicate=True, standings=result.standings)
+    else:
+        logger.info(
+            "score_submitted",
+            player_id=player_id,
+            game_id=score_request.game_id,
+            event_id=score_request.event_id,
+            standings=[asdict(s) for s in result.standings],
+        )
+    return SubmitScoreResponse(event_id=score_request.event_id, duplicate=False, standings=result.standings)

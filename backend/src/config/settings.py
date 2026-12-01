@@ -51,6 +51,14 @@ class Settings(BaseSettings):
     REDIS_RETRY_ON_TIMEOUT: bool = Field(default=True, description="Whether to retry on timeout for Redis operations")
     REDIS_CACHE_TTL: int = Field(default=3600, description="Time-to-live for cached items in Redis in seconds")
 
+    # Ranking Settings
+    RANKING_BACKEND: Literal["redis", "mongo"] = Field(
+        default="redis", description="Backend to use for ranking (redis or mongo)"
+    )
+    RANKING_BOARD_SET: Literal["global_all_time", "all"] = Field(
+        default="global_all_time", description="Set of boards to update for ranking (global_all_time or all)"
+    )
+
     class Config:
         env_file = ".env"
         env_file_encoding = "utf-8"
