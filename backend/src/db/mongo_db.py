@@ -12,16 +12,27 @@ logger = get_logger(__name__)
 
 @lru_cache
 def get_mongo_client() -> AsyncIOMotorClient:
+    # Credentials given as keyword arguments are used as-is (no URL-escaping needed for characters like "@").
+    # If MONGO_USER/MONGO_PASSWORD are unset, any credentials in MONGO_URI (e.g. Atlas) are used instead.
+    credentials: dict[str, str] = {}
+
+    if settings.MONGO_USER and settings.MONGO_PASSWORD:
+        credentials = {
+            "username": settings.MONGO_USER,
+            "password": settings.MONGO_PASSWORD.get_secret_value(),
+        }
+
     return AsyncIOMotorClient(
         settings.MONGO_URI,
+        **credentials,
         appname=settings.APP_NAME,
         tz_aware=True,
-        maxPoolSize=50,
-        minPoolSize=10,
-        connectTimeoutMS=5000,
-        serverSelectionTimeoutMS=5000,
-        waitQueueTimeoutMS=2000,
-        socketTimeoutMS=10000,
+        maxPoolSize=settings.MONGO_MAX_POOL_SIZE,
+        minPoolSize=settings.MONGO_MIN_POOL_SIZE,
+        connectTimeoutMS=10000,
+        serverSelectionTimeoutMS=10000,
+        waitQueueTimeoutMS=5000,
+        socketTimeoutMS=15000,
     )
 
 

@@ -1,7 +1,7 @@
 from functools import lru_cache
 from typing import Literal
 
-from pydantic import Field
+from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings
 
 
@@ -19,6 +19,14 @@ class Settings(BaseSettings):
 
     # Database Settings
     MONGO_URI: str = Field(default=..., description="MongoDB connection URI")
+    MONGO_USER: str | None = Field(
+        default=None,
+        description="MongoDB username. Passed to the driver separately from MONGO_URI so special characters need no escaping",
+    )
+    MONGO_PASSWORD: SecretStr | None = Field(default=None, description="MongoDB password (see MONGO_USER)")
+    MONGO_DB: str | None = Field(
+        default=None, description="Database name; docker compose uses it to build MONGO_URI (the app reads the name from the URI)"
+    )
 
     # Email Verification Settings
     SMTP_HOST: str = Field(default="smtp.gmail.com", description="SMTP server host")
@@ -51,12 +59,43 @@ class Settings(BaseSettings):
     REDIS_RETRY_ON_TIMEOUT: bool = Field(default=True, description="Whether to retry on timeout for Redis operations")
     REDIS_CACHE_TTL: int = Field(default=3600, description="Time-to-live for cached items in Redis in seconds")
 
+    # Server / driver sizing
+    WORKERS: int = Field(default=1, ge=1, description="Number of uvicorn worker processes (ignored when ENV=development)")
+    MONGO_MIN_POOL_SIZE: int = Field(default=10, ge=0, description="Connections the Mongo driver keeps open per process")
+    MONGO_MAX_POOL_SIZE: int = Field(default=100, ge=1, description="Max Mongo connections per process")
+
+    # Profiling
+    REQUEST_TIMING_ENABLED: bool = Field(
+        default=False, description="Write per-request stage timings to logs/request_timings.jsonl"
+    )
+
     # Ranking Settings
     RANKING_BACKEND: Literal["redis", "mongo"] = Field(
         default="redis", description="Backend to use for ranking (redis or mongo)"
     )
     RANKING_BOARD_SET: Literal["global_all_time", "all"] = Field(
         default="global_all_time", description="Set of boards to update for ranking (global_all_time or all)"
+    )
+
+    MONGO_RANK_CONCURRENCY: int = Field(
+        default=8,
+        ge=1,
+        description="Max rank-count queries a single process runs against MongoDB at once (Mongo ranking backend)",
+    )
+    MONGO_RANK_ON_WRITE: bool = Field(
+        default=True,
+        description=(
+            "False = score submissions on the Mongo backend return each board's score with rank=null "
+            "and skip all rank counts; fetch ranks via the leaderboard/rank endpoints instead"
+        ),
+    )
+    MONGO_RANK_SCAN_CAP: int = Field(
+        default=0,
+        ge=0,
+        description=(
+            "0 = exact rank. N > 0 stops each rank count after N index entries, so any player ranked "
+            "worse than N is reported as rank N+1 (bounded cost per board, Mongo ranking backend)"
+        ),
     )
 
     class Config:

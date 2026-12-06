@@ -130,15 +130,21 @@ h1 { margin-bottom: 7px; font: 700 24px/1.25 "Segoe UI", Arial, sans-serif; lett
 .rank-empty .text-link { display: block; margin-top: 8px; }
 .leaderboard-panel { margin-top: 19px; }
 .leaderboard-header { align-items: start; }
+.leaderboard-controls { display: flex; align-items: center; gap: 8px; }
 .leaderboard-select { max-width: 46%; min-height: 34px; padding: 0 28px 0 10px; border: 1px solid var(--line); border-radius: 8px; color: #69758a; background: white; font-size: 10px; }
-.leaderboard-list { padding: 0 20px 10px; }
+.leaderboard-refresh { min-height: 34px; padding: 0 10px; font-size: 10px; white-space: nowrap; }
+.leaderboard-refresh:disabled { cursor: wait; opacity: .6; }
+.leaderboard-list { max-height: 430px; overflow-y: auto; overscroll-behavior: contain; padding: 0 20px 10px; scrollbar-gutter: stable; }
 .leaderboard-column-labels, .leaderboard-row { display: grid; grid-template-columns: 34px minmax(0, 1fr) auto; align-items: center; gap: 10px; }
-.leaderboard-column-labels { min-height: 30px; border-top: 1px solid #f1f3f7; color: #a1aaba; font-size: 9px; font-weight: 700; }
+.leaderboard-column-labels { position: sticky; top: 0; z-index: 1; min-height: 30px; border-top: 1px solid #f1f3f7; color: #a1aaba; background: white; font-size: 9px; font-weight: 700; }
 .leaderboard-column-labels span:last-child { text-align: right; }
 .leaderboard-row { min-height: 43px; border-top: 1px solid #f1f3f7; }
+.leaderboard-row.is-current-player { background: #f4f6ff; }
 .leaderboard-player { overflow: hidden; color: #55627b; font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
+.leaderboard-row.is-current-player .leaderboard-player { color: var(--ink); font-weight: 700; }
 .leaderboard-score { color: #26334e; font-size: 11px; font-weight: 700; text-align: right; }
 .leaderboard-message { padding: 4px 20px 18px; }
+.leaderboard-summary { padding: 8px 20px 14px; color: var(--muted); font-size: 10px; }
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
 
 .section-heading { display: flex; justify-content: space-between; align-items: end; gap: 16px; margin-bottom: 22px; }
@@ -161,11 +167,22 @@ h1 { margin-bottom: 7px; font: 700 24px/1.25 "Segoe UI", Arial, sans-serif; lett
 .field input:focus, .field select:focus, .auth-form input:focus, #api-form input:focus { border-color: #8797f5; box-shadow: 0 0 0 3px #6077f31c; }
 .field input::placeholder, .auth-form input::placeholder { color: #b0b8c5; }
 .form-help { color: #939daf; font-size: 10px; margin: 0; }
+.account-create-panel { max-width: 760px; padding: 22px; }
+.account-create-panel .panel-header { padding: 0 0 21px; }
+.account-create-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.account-create-note { grid-column: 1 / -1; margin: 0; color: var(--muted); font-size: 11px; line-height: 1.6; }
+.account-create-form .button { justify-self: start; }
 .score-layout { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(250px, .8fr); gap: 20px; align-items: start; }
 .form-panel { padding: 22px; }
 .form-panel .panel-header { padding: 0 0 21px; }
 .score-form { display: grid; gap: 16px; }
 .score-form .button { margin-top: 3px; justify-self: start; min-width: 140px; }
+.quick-score-panel { padding: 18px 20px; margin-bottom: 22px; }
+.quick-score-heading { margin-bottom: 14px; }
+.quick-score-heading .panel-heading { margin: 0 0 4px; }
+.quick-score-heading .panel-subtitle { margin: 0; }
+.quick-score-form { grid-template-columns: minmax(150px, .8fr) minmax(150px, 1fr) auto; align-items: end; gap: 12px; }
+.quick-score-form .button { min-height: 42px; }
 .score-note { padding: 18px; background: #f4f6ff; border: 1px solid #eceeff; border-radius: 12px; }
 .score-note .tip-icon { margin-bottom: 11px; }
 .score-note strong { font-size: 12px; }
@@ -243,8 +260,12 @@ h1 { margin-bottom: 7px; font: 700 24px/1.25 "Segoe UI", Arial, sans-serif; lett
   .stat-note { font-size: 9px; }
   .welcome-row { align-items: start; flex-direction: column; }
   .welcome-row > .button { align-self: stretch; }
+  .quick-score-form { grid-template-columns: 1fr; }
+  .quick-score-form .button { justify-self: stretch; }
   .score-layout { grid-template-columns: 1fr; }
   .inline-form { grid-template-columns: 1fr; }
+  .account-create-form { grid-template-columns: 1fr; }
+  .account-create-note { grid-column: auto; }
   .auth-screen { display: block; }
   .auth-visual { display: none; }
   .auth-panel-wrap { min-height: 100vh; padding: 25px; }
@@ -261,7 +282,9 @@ h1 { margin-bottom: 7px; font: 700 24px/1.25 "Segoe UI", Arial, sans-serif; lett
   .rank-list { padding-left: 15px; padding-right: 15px; }
   .leaderboard-list { padding-left: 15px; padding-right: 15px; }
   .leaderboard-message { padding-left: 15px; padding-right: 15px; }
+  .leaderboard-summary { padding-left: 15px; padding-right: 15px; }
   .form-panel { padding: 17px; }
+  .account-create-panel { padding: 17px; }
   .toast-region { left: 12px; right: 12px; bottom: 12px; }
   .toast { max-width: none; }
 }

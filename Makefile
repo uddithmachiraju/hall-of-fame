@@ -23,3 +23,9 @@ stop-containers:
 
 container-logs:
 	docker-compose logs -f
+
+clear-redis:
+	docker compose -f backend/docker-compose.yaml exec redis redis-cli FLUSHDB
+
+time-script:
+	python scripts/summarize_timings.py logs/request_timings.jsonl

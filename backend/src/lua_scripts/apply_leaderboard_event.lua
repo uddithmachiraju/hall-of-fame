@@ -1,148 +1,207 @@
--- KEYS contains the Redis keys passed from Python:
--- KEYS[1] = idempotency key for this event, such as "lb:idem:event-123"
--- KEYS[2] = Redis Stream key used to record accepted events
--- KEYS[3] onward = leaderboard sorted-set keys
---
--- ARGV contains the values passed from Python:
--- ARGV[1]  = idempotency marker TTL, in seconds
--- ARGV[2]  = points to add
--- ARGV[3]  = player ID
--- ARGV[4]  = score scaling factor (shift)
--- ARGV[5]  = maximum allowed raw points
--- ARGV[6]  = maximum bucket value
--- ARGV[7]  = event ID
--- ARGV[8]  = game ID / slug
--- ARGV[9]  = event timestamp as an ISO-formatted string
--- ARGV[10] = JSON string containing the leaderboard keys
---
--- Remaining arguments contain a bucket and expiration for each board:
--- ARGV[11], ARGV[12] = first board's bucket and expiration
--- ARGV[13], ARGV[14] = second board's bucket and expiration
--- ...and so on.
+-- KEYS:
+-- [1] Idempotency key
+-- [2] Event stream
+-- [3...] Leaderboard sorted sets
 
+-- ARGV:
+-- [1] Idempotency TTL
+-- [2] Points
+-- [3] Player ID
+-- [4] SCORE_SHIFT
+-- [5] MAX_SCORE
+-- [6] MAX_BUCKET
+-- [7] Event ID
+-- [8] Game ID
+-- [9] Timestamp
+-- [10] Board keys JSON
+-- [11...] Bucket and expiration pairs
 
--- look if the event has already been processed by checking the idempotency key.
-if not redis.call('SET', KEYS[1], '1', 'NX', 'EX', tonumber(ARGV[1])) then
-  return {0}
-end
-
-
--- Convert the event's points change from an argument string to a number.
+local ttl = tonumber(ARGV[1])
 local delta = tonumber(ARGV[2])
-
--- Scaling factor used to pack raw points and a time tie-breaker
--- into one Redis sorted-set score.
 local shift = tonumber(ARGV[4])
-
--- Upper limit on a player's raw points in each leaderboard.
 local max_score = tonumber(ARGV[5])
-
--- Reference value used to turn a smaller bucket into a larger tie-breaker.
 local max_bucket = tonumber(ARGV[6])
 
--- Start the response with 1, indicating that the event was accepted.
--- Each board's updated raw points and rank will be appended to this table.
-local out = {1}
+local board_count = #KEYS - 2
 
+-- Validate arguments before modifying Redis.
 
--- Process every leaderboard key.
--- Lua indexing starts at 1.
--- Start at 3 because KEYS[1] is the marker and KEYS[2] is the stream.
--- #KEYS gives the number of entries in the KEYS table.
-for i = 3, #KEYS do
-
-  -- Find the argument position containing this board's bucket.
-  -- Each board contributes two arguments: bucket, then expiration.
-  --
-  -- i = 3 -> a = 11
-  -- i = 4 -> a = 13
-  -- i = 5 -> a = 15
-  local a = 11 + (i - 3) * 2
-
-  -- Read this board's time bucket.
-  local bucket = tonumber(ARGV[a])
-
-  -- Read this board's expiration as an absolute Unix timestamp in seconds.
-  local expire_at = tonumber(ARGV[a + 1])
-
-  -- Get this player's current encoded score from this leaderboard.
-  -- ZSCORE: retrieve a member's score from a sorted set.
-  -- KEYS[i]: the current leaderboard key.
-  -- ARGV[3]: the player ID, used as the sorted-set member.
-  -- If the player or board does not exist, the result is false-like.
-  local current = redis.call('ZSCORE', KEYS[i], ARGV[3])
-
-  -- A player without an existing entry starts with zero raw points.
-  local raw = 0
-
-  -- If an existing score was found, decode its raw points.
-  -- Divide by shift to remove the scaling.
-  -- math.floor removes the fractional portion contributed by the tie-breaker,
-  -- provided the encoding's range and precision requirements are satisfied.
-  if current then raw = math.floor(tonumber(current) / shift) end
-
-  -- Apply the event's points change to the player's existing raw points.
-  local new_raw = raw + delta
-
-  -- Cap raw points at max_score.
-  -- This does not impose a lower bound; negative totals are still possible.
-  if new_raw > max_score then new_raw = max_score end
-
-  -- Create or update the player's leaderboard entry.
-  --
-  -- ZADD creates the sorted set if it does not exist.
-  -- It adds the player if missing, or replaces that player's score if present.
-  -- Other players' entries are not replaced.
-  --
-  -- Encoded score:
-  --   new_raw * shift          -> primary ordering by points
-  --   (max_bucket - bucket)    -> secondary ordering by time bucket
-  --
-  -- For equal raw points, a smaller bucket produces a larger encoded score.
-  -- This tie-breaker is replaced on every accepted update.
-  redis.call('ZADD', KEYS[i], new_raw * shift + (max_bucket - bucket), ARGV[3])
-
-  -- If a positive expiration timestamp was provided, apply it.
-  -- EXPIREAT sets the absolute expiration time of the entire leaderboard key,
-  -- not the expiration of this player's individual entry.
-  -- If expire_at is not positive, this line leaves any existing TTL unchanged.
-  if expire_at > 0 then redis.call('EXPIREAT', KEYS[i], expire_at) end
-
-  -- Append the player's updated raw points to the response.
-  -- #out + 1 is the position immediately after its current last element.
-  out[#out + 1] = new_raw
-
-  -- Get the player's position with the highest encoded score ranked first.
-  -- ZREVRANK returns a zero-based rank: first place is 0.
-  -- Add 1 to return a human-facing rank: first place is 1.
-  -- Append that rank immediately after this board's raw points.
-  out[#out + 1] = redis.call('ZREVRANK', KEYS[i], ARGV[3]) + 1
+if not ttl or ttl <= 0 then
+    return redis.error_reply("Invalid idempotency TTL")
 end
 
+if not delta or delta < 0 then
+    return redis.error_reply("Invalid points")
+end
 
--- Append one event record after all leaderboard updates finish.
---
--- XADD: append an entry to a Redis Stream.
--- KEYS[2]: the stream key.
--- '*': let Redis generate the stream entry ID.
---
--- The remaining arguments are alternating field names and field values.
--- 'boards' stores the JSON string prepared by Python.
--- 'delta' stores the requested change, even if max_score capped its effect.
---
--- The stream entry ID returned by XADD is not saved or returned here.
-redis.call('XADD', KEYS[2], '*',
-  'event_id', ARGV[7], 'player_id', ARGV[3], 'game_id', ARGV[8],
-  'delta', ARGV[2], 'occurred_at', ARGV[9], 'boards', ARGV[10])
+if not shift or shift <= 0 then
+    return redis.error_reply("Invalid score shift")
+end
 
+if not max_score or max_score < 0 then
+    return redis.error_reply("Invalid maximum score")
+end
 
--- Return the accumulated response.
---
--- Duplicate event:
---   [0]
---
--- Accepted event:
---   [1, board_1_points, board_1_rank, board_2_points, board_2_rank, ...]
---
--- Board results follow the same order as the leaderboard keys from Python.
+if not max_bucket or max_bucket < 0 then
+    return redis.error_reply("Invalid maximum bucket")
+end
+
+if delta > max_score then
+    return redis.error_reply("Points exceed maximum score")
+end
+
+if #ARGV ~= 10 + board_count * 2 then
+    return redis.error_reply("Invalid leaderboard arguments")
+end
+
+if board_count < 1 then
+    return redis.error_reply("No leaderboard keys supplied")
+end
+
+for i = 1, board_count do
+
+    local arg_index = 11 + (i - 1) * 2
+
+    local bucket = tonumber(ARGV[arg_index])
+    local expire_at = tonumber(ARGV[arg_index + 1])
+
+    if not bucket or bucket < 0 or bucket > max_bucket then
+        return redis.error_reply("Invalid leaderboard bucket")
+    end
+
+    if not expire_at or expire_at < 0 then
+        return redis.error_reply("Invalid expiration")
+    end
+end
+
+-- Validate key types before writing.
+
+local marker_type = redis.call("TYPE", KEYS[1]).ok
+local stream_type = redis.call("TYPE", KEYS[2]).ok
+
+if marker_type ~= "none" and marker_type ~= "string" then
+    return redis.error_reply("Invalid idempotency key type")
+end
+
+if stream_type ~= "none" and stream_type ~= "stream" then
+    return redis.error_reply("Invalid event stream type")
+end
+
+for i = 3, #KEYS do
+
+    local key_type = redis.call("TYPE", KEYS[i]).ok
+
+    if key_type ~= "none" and key_type ~= "zset" then
+        return redis.error_reply("Invalid leaderboard key type")
+    end
+end
+
+-- Idempotency protection.
+
+if not redis.call(
+    "SET",
+    KEYS[1],
+    "1",
+    "NX",
+    "EX",
+    ttl
+) then
+    return {0}
+end
+
+local out = {1}
+
+-- Process each leaderboard.
+
+for i = 3, #KEYS do
+
+    local arg_index = 11 + (i - 3) * 2
+
+    local bucket = tonumber(ARGV[arg_index])
+    local expire_at = tonumber(ARGV[arg_index + 1])
+
+    local current = redis.call(
+        "ZSCORE",
+        KEYS[i],
+        ARGV[3]
+    )
+
+    local raw = 0
+
+    if current then
+        raw = math.floor(
+            tonumber(current) / shift
+        )
+    end
+
+    local new_raw = raw + delta
+
+    if new_raw > max_score then
+        new_raw = max_score
+    end
+
+    if new_raw < 0 then
+        new_raw = 0
+    end
+
+    local encoded_score =
+        new_raw * shift + (max_bucket - bucket)
+
+    redis.call(
+        "ZADD",
+        KEYS[i],
+        encoded_score,
+        ARGV[3]
+    )
+
+    -- Expiration handling.
+    -- All-time boards use expire_at = 0.
+
+    if expire_at > 0 then
+
+        redis.call(
+            "EXPIREAT",
+            KEYS[i],
+            expire_at
+        )
+
+    else
+
+        redis.call(
+            "PERSIST",
+            KEYS[i]
+        )
+
+    end
+
+    -- Updated score.
+
+    table.insert(out, new_raw)
+
+    -- Updated rank.
+
+    local rank = redis.call(
+        "ZREVRANK",
+        KEYS[i],
+        ARGV[3]
+    )
+
+    table.insert(out, rank + 1)
+
+end
+
+-- Record the accepted event.
+
+redis.call(
+    "XADD",
+    KEYS[2],
+    "*",
+    "event_id", ARGV[7],
+    "player_id", ARGV[3],
+    "game_id", ARGV[8],
+    "delta", ARGV[2],
+    "occurred_at", ARGV[9],
+    "boards", ARGV[10]
+)
+
 return out

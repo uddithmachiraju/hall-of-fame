@@ -13,6 +13,7 @@ from src.config.settings import settings
 from src.core.redis import get_redis_client
 from src.db.mongo_db import get_db
 from src.utils.cache import _get_cache_or_load
+from src.utils.timing import timed
 
 bearer_scheme = HTTPBearer(auto_error=False)
 logger = get_logger(__name__)
@@ -96,12 +97,12 @@ async def get_current_user(
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid authnetication credentials.")
 
     # user = await db.users.find_one({"_id": ObjectId(user_id)})
-    user = await _get_cache_or_load(
+    user = await timed("auth_user_lookup", _get_cache_or_load(
         redis=redis,
         key=f"player:{user_id}",
         ttl=settings.REDIS_CACHE_TTL,
         loader=lambda: db.users.find_one({"_id": ObjectId(user_id)}, {"password": 0}),
-    )
+    ))
 
     if not user:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="User not found")

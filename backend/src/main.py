@@ -1,6 +1,7 @@
 import time
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
+from urllib.parse import urlsplit
 
 import uvicorn
 from fastapi import FastAPI, Request
@@ -16,8 +17,19 @@ from src.core.deps_container import container
 from src.core.redis import check_redis_health
 from src.db.indexes import create_indexes
 from src.db.mongo_db import check_db_health
+from src.utils.timing import begin_request, write_record
 
 settings = get_settings()
+
+
+def _redact_uri(uri: str) -> str:
+    """Drop credentials and query string so connection URIs are safe to log."""
+
+    parts = urlsplit(uri)
+    port = f":{parts.port}" if parts.port else ""
+    return f"{parts.scheme}://{parts.hostname or ''}{port}{parts.path}"
+
+
 setup_logging()
 logger = get_logger(__name__)
 
@@ -38,7 +50,7 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
 
     if not await check_db_health():
         logger.error(
-            "database_connection_failed", database=settings.MONGO_URI, env=settings.ENV, version=settings.APP_VERSION
+            "database_connection_failed", database=_redact_uri(settings.MONGO_URI), env=settings.ENV, version=settings.APP_VERSION
         )
         raise RuntimeError("Database connection failed. Application startup aborted.")
 
@@ -63,10 +75,18 @@ app.include_router(leaderboard_router, prefix="/leaderboards", tags=["Leaderboar
 async def add_process_time_header(request: Request, call_next):
     """Middleware to add process time header to the response."""
 
-    start_time = time.monotonic()
+    start_time = time.perf_counter()
+    timings = begin_request() if settings.REQUEST_TIMING_ENABLED else None
+
     response = await call_next(request)
-    process_time = (round(time.monotonic() - start_time) * 1000, 2)
-    response.headers["X-Process-Time"] = str(process_time)
+
+    elapsed_ms = (time.perf_counter() - start_time) * 1000
+    response.headers["X-Process-Time"] = f"{elapsed_ms:.2f}"  # milliseconds
+
+    if timings is not None:
+        timings.add("total_request", elapsed_ms)
+        write_record("logs/request_timings.jsonl", request.method, request.url.path, response.status_code, timings)
+
     return response
 
 
@@ -77,6 +97,6 @@ if __name__ == "__main__":
         port=settings.PORT,
         log_level=settings.LOG_LEVEL.lower(),
         reload=settings.ENV == "development",
-        workers=1,
+        workers=1 if settings.ENV == "development" else settings.WORKERS,
         limit_concurrency=500,
     )

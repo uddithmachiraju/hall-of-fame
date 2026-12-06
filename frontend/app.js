@@ -159,6 +159,7 @@ function updateAccount() {
   document.querySelector("#account-role").textContent = (state.session.role || "user").toUpperCase();
   document.querySelector("#account-avatar").textContent = initial;
   document.querySelector("#top-avatar").textContent = initial;
+  document.querySelector("#admin-accounts-nav").classList.toggle("is-hidden", state.session.role !== "admin");
 }
 
 function brandMarkup() {
@@ -290,15 +291,19 @@ function render() {
     renderAuth();
     return;
   }
+  if (state.activeView === "accounts" && state.session.role !== "admin") {
+    state.activeView = "overview";
+  }
   authScreen.classList.add("is-hidden");
   appShell.classList.remove("is-hidden");
   updateAccount();
   document.querySelectorAll(".nav-item").forEach((item) => item.classList.toggle("is-active", item.dataset.view === state.activeView));
-  const viewName = { overview: "Overview", games: "Games", submit: "Submit score" }[state.activeView] || "Overview";
+  const viewName = { overview: "Overview", games: "Games", submit: "Submit score", accounts: "Create account" }[state.activeView] || "Overview";
   document.querySelector("#page-crumb").textContent = viewName;
   document.querySelector("#game-count").textContent = state.gamesError ? "!" : (state.games.length || "");
   if (state.activeView === "games") renderGames();
   else if (state.activeView === "submit") renderScoreForm();
+  else if (state.activeView === "accounts") renderAccountForm();
   else renderOverview();
 }
 
@@ -313,6 +318,10 @@ function gameRows(games) {
       <span class="game-title"><strong>${escapeHtml(game.name)}</strong><small>Active game · ${escapeHtml(game.slug)}</small></span>
       <span class="game-arrow" aria-hidden="true">›</span>
     </div>`).join("");
+}
+
+function preferredGameSlug(games) {
+  return games.find((game) => game.slug.toLowerCase() === "cricket")?.slug || games[0]?.slug || "";
 }
 
 function rankRows(standings) {
@@ -330,23 +339,40 @@ function rankRows(standings) {
 function renderOverview() {
   const totalGames = state.games.length;
   const snapshot = state.latestScore;
-  const bestRank = snapshot?.standings
+  const scoreResponseStandings = snapshot?.game_id === state.leaderboardGameSlug
+    ? snapshot.standings
+    : [];
+  const scoreResponseRank = scoreResponseStandings
     .filter((standing) => standing.scope === "global" && standing.rank != null)
     .reduce((best, standing) => Math.min(best, standing.rank), Infinity);
-  const bestRankText = Number.isFinite(bestRank) ? `#${bestRank}` : "—";
   const selectedGame = snapshot && state.games.find((game) => game.slug === snapshot.game_id);
   const leaderboardGame = state.games.find((game) => game.slug === state.leaderboardGameSlug);
+  const username = state.session.username?.toLowerCase();
+  const currentPlayerEntry = username
+    ? state.leaderboard?.entries.find((entry) => entry.username?.toLowerCase() === username)
+    : null;
+  const currentRank = currentPlayerEntry?.rank
+    ?? (Number.isFinite(scoreResponseRank) ? scoreResponseRank : null);
+  const bestRankText = currentRank == null ? "—" : `#${currentRank}`;
+  const personalStandings = currentPlayerEntry
+    ? [{ scope: "global", period_type: state.leaderboard.period_type || "all_time", rank: currentPlayerEntry.rank }]
+    : scoreResponseStandings;
   const leaderboardOptions = state.games.map((game) => `
     <option value="${escapeHtml(game.slug)}"${game.slug === state.leaderboardGameSlug ? " selected" : ""}>${escapeHtml(game.name)}</option>
   `).join("");
+  const defaultScoreGame = preferredGameSlug(state.games);
+  const scoreGameOptions = state.games.map((game) => `
+    <option value="${escapeHtml(game.slug)}"${game.slug === defaultScoreGame ? " selected" : ""}>${escapeHtml(game.name)}</option>
+  `).join("");
   const leaderboardEntries = state.leaderboard?.entries?.length
     ? state.leaderboard.entries.map((entry) => `
-      <div class="leaderboard-row">
+      <div class="leaderboard-row${username && entry.username?.toLowerCase() === username ? " is-current-player" : ""}">
         <span class="rank-badge">${escapeHtml(entry.rank)}</span>
         <span class="leaderboard-player">${escapeHtml(entry.username || "Anonymous player")}</span>
         <span class="leaderboard-score">${escapeHtml(Number(entry.score).toLocaleString())}</span>
       </div>`).join("")
     : "";
+  const leaderboardTotal = state.leaderboard?.total_entries ?? 0;
   pageContent.innerHTML = `
     <div class="welcome-row">
       <div class="welcome-copy">
@@ -358,29 +384,39 @@ function renderOverview() {
     </div>
     <div class="stat-grid">
       <article class="stat-card"><div class="stat-card-top"><span>AVAILABLE GAMES</span><span class="stat-icon violet">✦</span></div><div class="stat-number">${state.gamesError ? "—" : totalGames}</div><div class="stat-note">${state.gamesError ? "Unable to load games" : "Ready when you are"}</div></article>
-      <article class="stat-card"><div class="stat-card-top"><span>BEST GLOBAL RANK</span><span class="stat-icon peach">♛</span></div><div class="stat-number">${bestRankText}</div><div class="stat-note">${snapshot ? "From latest score response" : "No score response in this session"}</div></article>
+      <article class="stat-card"><div class="stat-card-top"><span>BEST GLOBAL RANK</span><span class="stat-icon peach">♛</span></div><div class="stat-number">${bestRankText}</div><div class="stat-note">${currentPlayerEntry ? "From refreshed leaderboard" : scoreResponseStandings.length ? "From latest score response" : "No rank returned for this game"}</div></article>
       <article class="stat-card"><div class="stat-card-top"><span>LATEST SCORE RESPONSE</span><span class="stat-icon mint">↗</span></div><div class="stat-number">${snapshot ? (snapshot.duplicate ? "Synced" : "Added") : "—"}</div><div class="stat-note">${snapshot ? `For ${escapeHtml(selectedGame?.name || snapshot.game_id)}` : "Submit a score to fetch standings"}</div></article>
     </div>
+    ${!state.gamesError && state.games.length ? `
+      <section class="panel quick-score-panel">
+        <div class="quick-score-heading"><div><h2 class="panel-heading">Quick score</h2><p class="panel-subtitle">Add your points without leaving the dashboard.</p></div></div>
+        <form class="score-form quick-score-form score-entry-form" id="quick-score-form">
+          <div class="field"><label for="quick-score-game">Game</label><select id="quick-score-game" name="game_id" required>${scoreGameOptions}</select></div>
+          <div class="field"><label for="quick-score-points">Points</label><input id="quick-score-points" name="points" type="number" step="1" min="0" max="2147483647" required placeholder="Enter your score" /></div>
+          <button class="button button-primary" type="submit" data-idle-label="Add score">Add score <span aria-hidden="true">→</span></button>
+        </form>
+      </section>` : ""}
     <div class="overview-grid">
       <section class="panel">
         <div class="panel-header"><div><h2 class="panel-heading">Game library</h2><p class="panel-subtitle">Choose your next challenge</p></div><button class="text-link" type="button" data-view="games">View all <span aria-hidden="true">→</span></button></div>
         ${state.gamesError ? `<div class="empty-state"><div class="empty-illustration">!</div><h3>Couldn’t load games</h3><p>${escapeHtml(state.gamesError)}</p><button class="text-link" type="button" data-retry-games>Retry →</button></div>` : totalGames ? `<div class="game-list">${gameRows(state.games.slice(0, 4))}</div>` : `<div class="empty-state"><div class="empty-illustration">◈</div><h3>No games available yet</h3><p>There are no active games in the database.</p></div>`}
       </section>
       <section class="panel">
-        <div class="panel-header"><div><h2 class="panel-heading">Your standings</h2><p class="panel-subtitle">Returned by the score API</p></div><span class="stat-icon violet">♛</span></div>
-        ${snapshot ? `<div class="rank-list">${rankRows(snapshot.standings) || '<p class="rank-empty">No global standings were returned for this score.</p>'}</div>` : `<div class="rank-list"><div class="rank-empty">The API returns standings with score submissions. Submit a score to fetch your current standings.<button class="text-link" type="button" data-view="submit">Submit a score →</button></div></div>`}
+        <div class="panel-header"><div><h2 class="panel-heading">Your standings</h2><p class="panel-subtitle">${escapeHtml(leaderboardGame?.name || "Selected game")} · Global</p></div><span class="stat-icon violet">♛</span></div>
+        <div class="rank-list">${personalStandings.length ? rankRows(personalStandings) : state.leaderboardLoading ? '<p class="rank-empty">Refreshing your rank…</p>' : state.leaderboardError ? `<p class="rank-empty">Could not refresh your rank: ${escapeHtml(state.leaderboardError)}</p>` : '<p class="rank-empty">No rank is available for this game yet.</p>'}</div>
       </section>
     </div>
     <section class="panel leaderboard-panel">
       <div class="panel-header leaderboard-header">
-        <div><h2 class="panel-heading">Daily leaderboard</h2><p class="panel-subtitle">${escapeHtml(leaderboardGame?.name || "Select a game")} · Global</p></div>
-        ${state.games.length ? `<label class="sr-only" for="leaderboard-game">Choose a game</label><select class="leaderboard-select" id="leaderboard-game">${leaderboardOptions}</select>` : '<span class="stat-icon violet">♛</span>'}
+        <div><h2 class="panel-heading">All-time leaderboard</h2><p class="panel-subtitle">${escapeHtml(leaderboardGame?.name || "Select a game")} · Global</p></div>
+        ${state.games.length ? `<div class="leaderboard-controls"><label class="sr-only" for="leaderboard-game">Choose a game</label><select class="leaderboard-select" id="leaderboard-game">${leaderboardOptions}</select><button class="button button-quiet leaderboard-refresh" type="button" data-refresh-leaderboard aria-label="Refresh leaderboard"${state.leaderboardLoading ? " disabled" : ""}><span aria-hidden="true">↻</span>${state.leaderboardLoading ? "Refreshing…" : "Refresh"}</button></div>` : '<span class="stat-icon violet">♛</span>'}
       </div>
-      ${state.gamesError ? `<div class="rank-empty leaderboard-message">Load games to view a leaderboard.</div>` : !state.games.length ? `<div class="rank-empty leaderboard-message">No active games are available.</div>` : state.leaderboardLoading ? `<div class="rank-empty leaderboard-message">Loading leaderboard…</div>` : state.leaderboardError ? `<div class="rank-empty leaderboard-message">${escapeHtml(state.leaderboardError)}<button class="text-link" type="button" data-retry-leaderboard>Retry →</button></div>` : leaderboardEntries ? `<div class="leaderboard-list"><div class="leaderboard-column-labels"><span>RANK</span><span>PLAYER</span><span>SCORE</span></div>${leaderboardEntries}</div>` : `<div class="rank-empty leaderboard-message">No scores have been recorded for this game today.</div>`}
+      ${state.gamesError ? `<div class="rank-empty leaderboard-message">Load games to view a leaderboard.</div>` : !state.games.length ? `<div class="rank-empty leaderboard-message">No active games are available.</div>` : state.leaderboardLoading ? `<div class="rank-empty leaderboard-message">Loading leaderboard…</div>` : state.leaderboardError ? `<div class="rank-empty leaderboard-message">${escapeHtml(state.leaderboardError)}<button class="text-link" type="button" data-retry-leaderboard>Retry →</button></div>` : leaderboardEntries ? `<div class="leaderboard-list" tabindex="0" aria-label="All-time global leaderboard players"><div class="leaderboard-column-labels"><span>RANK</span><span>PLAYER</span><span>SCORE</span></div>${leaderboardEntries}</div><div class="leaderboard-summary">${leaderboardTotal.toLocaleString()} players</div>` : `<div class="rank-empty leaderboard-message">No players have scores on this leaderboard yet.</div>`}
     </section>`;
   bindViewButtons();
   bindGamesRetry();
   bindLeaderboardControls();
+  pageContent.querySelectorAll(".score-entry-form").forEach((form) => form.addEventListener("submit", submitScore));
 }
 
 function renderGames() {
@@ -412,7 +448,8 @@ function renderGames() {
 }
 
 function renderScoreForm() {
-  const options = state.games.map((game) => `<option value="${escapeHtml(game.slug)}">${escapeHtml(game.name)}</option>`).join("");
+  const defaultGame = preferredGameSlug(state.games);
+  const options = state.games.map((game) => `<option value="${escapeHtml(game.slug)}"${game.slug === defaultGame ? " selected" : ""}>${escapeHtml(game.name)}</option>`).join("");
   pageContent.innerHTML = `
     <div class="section-heading">
       <div><div class="eyebrow">MAKE YOUR MARK</div><h1>Submit a score</h1><p class="subtitle">Log your points and see your updated leaderboard standings.</p></div>
@@ -421,10 +458,10 @@ function renderScoreForm() {
       <section class="panel form-panel">
         <div class="panel-header"><div><h2 class="panel-heading">Score details</h2><p class="panel-subtitle">Choose a game and enter the points you earned.</p></div><span class="stat-icon violet">↗</span></div>
         ${state.gamesError ? `<div class="empty-state"><div class="empty-illustration">!</div><h3>Couldn’t load games</h3><p>${escapeHtml(state.gamesError)}</p><button class="text-link" type="button" data-retry-games>Retry →</button></div>` : state.games.length ? `
-          <form class="score-form" id="score-form">
+          <form class="score-form score-entry-form" id="score-form">
             <div class="field"><label for="score-game">Game</label><select id="score-game" name="game_id" required>${options}</select></div>
             <div class="field"><label for="score-points">Points earned</label><input id="score-points" name="points" type="number" step="1" min="0" max="2147483647" required placeholder="Enter your score" /><small class="form-help">Use the points total for this game session.</small></div>
-            <button class="button button-primary" type="submit">Submit score <span aria-hidden="true">→</span></button>
+            <button class="button button-primary" type="submit" data-idle-label="Submit score">Submit score <span aria-hidden="true">→</span></button>
           </form>` : `<div class="empty-state"><div class="empty-illustration">◈</div><h3>No games to score yet</h3><p>An active game needs to be available before you can submit a score.</p><button class="text-link" type="button" data-view="games">Browse games →</button></div>`}
       </section>
       <aside class="score-note"><span class="tip-icon">✦</span><strong>One score, multiple boards</strong><p>Each submission updates your global and regional all-time, daily, weekly, and monthly standings.</p></aside>
@@ -438,8 +475,58 @@ function renderScoreForm() {
     </section>` : ""}`;
   bindViewButtons();
   bindGamesRetry();
-  const form = document.querySelector("#score-form");
-  if (form) form.addEventListener("submit", submitScore);
+  pageContent.querySelectorAll(".score-entry-form").forEach((form) => form.addEventListener("submit", submitScore));
+}
+
+function renderAccountForm() {
+  pageContent.innerHTML = `
+    <div class="section-heading">
+      <div><div class="eyebrow">ADMINISTRATION</div><h1>Create a player account</h1><p class="subtitle">Register a player and send them an email verification link.</p></div>
+    </div>
+    <section class="panel account-create-panel">
+      <div class="panel-header"><div><h2 class="panel-heading">Account details</h2><p class="panel-subtitle">New accounts are created with the player role.</p></div><span class="stat-icon violet">＋</span></div>
+      <form class="account-create-form" id="create-account-form">
+        <div class="field"><label for="account-full-name">Full name</label><input id="account-full-name" name="full_name" autocomplete="name" required maxlength="100" placeholder="Enter the player's full name" /></div>
+        <div class="field"><label for="account-username">Username</label><input id="account-username" name="username" autocomplete="username" required maxlength="40" placeholder="Choose a username" /></div>
+        <div class="field"><label for="account-email">Email address</label><input id="account-email" name="email" type="email" autocomplete="email" required placeholder="Enter the player's email" /></div>
+        <div class="field"><label for="account-password">Temporary password</label><input id="account-password" name="password" type="password" autocomplete="new-password" required placeholder="Set an initial password" /></div>
+        <div class="field"><label for="account-region">Region code <span class="form-help">(optional)</span></label><input id="account-region" name="region_code" maxlength="20" placeholder="Enter a region code" /></div>
+        <p class="account-create-note">The player must verify their email before signing in.</p>
+        <button class="button button-primary" type="submit">Create account <span aria-hidden="true">→</span></button>
+      </form>
+    </section>`;
+  document.querySelector("#create-account-form").addEventListener("submit", createAccount);
+}
+
+async function createAccount(event) {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const data = Object.fromEntries(new FormData(form).entries());
+  const button = form.querySelector('button[type="submit"]');
+  button.disabled = true;
+  button.textContent = "Creating account…";
+  try {
+    const payload = {
+      full_name: data.full_name.trim(),
+      username: data.username.trim(),
+      email: data.email.trim(),
+      password: data.password,
+    };
+    if (data.region_code.trim()) payload.region_code = data.region_code.trim();
+    const account = await apiRequest("/auth/register", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+    form.reset();
+    button.disabled = false;
+    button.innerHTML = 'Create account <span aria-hidden="true">→</span>';
+    showToast(`Account created. Verification email sent to ${account.email}.`);
+    form.querySelector("#account-full-name").focus();
+  } catch (error) {
+    showToast(error.message, true);
+    button.disabled = false;
+    button.innerHTML = 'Create account <span aria-hidden="true">→</span>';
+  }
 }
 
 function bindViewButtons() {
@@ -467,8 +554,10 @@ function bindLeaderboardControls() {
   if (selector) {
     selector.addEventListener("change", () => loadGameLeaderboard(selector.value));
   }
+  const refresh = pageContent.querySelector("[data-refresh-leaderboard]");
+  if (refresh) refresh.addEventListener("click", () => loadGameLeaderboard(state.leaderboardGameSlug));
   const retry = pageContent.querySelector("[data-retry-leaderboard]");
-  if (retry) retry.addEventListener("click", () => loadGameLeaderboard());
+  if (retry) retry.addEventListener("click", () => loadGameLeaderboard(state.leaderboardGameSlug));
 }
 
 async function loadGames() {
@@ -480,9 +569,7 @@ async function loadGames() {
     }
     state.games = result.games;
     if (!state.games.some((game) => game.slug === state.leaderboardGameSlug)) {
-      state.leaderboardGameSlug = state.games.some((game) => game.slug === state.latestScore?.game_id)
-        ? state.latestScore.game_id
-        : (state.games[0]?.slug || "");
+      state.leaderboardGameSlug = preferredGameSlug(state.games);
     }
     setConnection(true);
     await loadGameLeaderboard(state.leaderboardGameSlug);
@@ -502,8 +589,13 @@ async function loadGameLeaderboard(gameSlug) {
   if (!gameSlug) return;
 
   try {
-    const result = await apiRequest(`/leaderboards/${encodeURIComponent(gameSlug)}/leaderboard`);
-    if (!result || !Array.isArray(result.entries)) {
+    const params = new URLSearchParams({ period: "all_time", scope: "global" });
+    const result = await apiRequest(`/leaderboards/${encodeURIComponent(gameSlug)}/leaderboard?${params}`);
+    if (
+      !result
+      || !Array.isArray(result.entries)
+      || !Number.isInteger(result.total_entries)
+    ) {
       throw new Error("The API returned an invalid leaderboard.");
     }
     if (requestId === state.leaderboardRequestId) state.leaderboard = result;
@@ -566,12 +658,13 @@ async function submitScore(event) {
     if (state.leaderboardGameSlug === data.game_id) {
       await loadGameLeaderboard(state.leaderboardGameSlug);
     }
-    renderScoreForm();
+    if (state.activeView === "overview") renderOverview();
+    else renderScoreForm();
     showToast(result.duplicate ? "This score was already recorded. Your standings are up to date." : "Score submitted — your standings are updated.");
   } catch (error) {
     showToast(error.message, true);
     button.disabled = false;
-    button.innerHTML = 'Submit score <span aria-hidden="true">→</span>';
+    button.textContent = button.dataset.idleLabel || "Submit score";
   }
 }
 
@@ -592,7 +685,8 @@ async function logout() {
 }
 
 function navigate(view) {
-  if (!["overview", "games", "submit"].includes(view)) return;
+  if (!["overview", "games", "submit", "accounts"].includes(view)) return;
+  if (view === "accounts" && state.session?.role !== "admin") return;
   state.activeView = view;
   document.querySelector("#account-actions").classList.add("is-hidden");
   render();
