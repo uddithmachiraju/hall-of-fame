@@ -1,0 +1,22 @@
+#!/bin/bash
+set -euxo pipefail
+exec > >(tee /var/log/redis-bootstrap.log) 2>&1
+
+cat >/etc/sysctl.d/99-bench.conf <<'SYSCTL'
+net.core.somaxconn = 65535
+vm.overcommit_memory = 1
+fs.file-max = 1000000
+SYSCTL
+sysctl --system
+
+dnf install -y docker
+systemctl enable --now docker
+
+mkdir -p /opt/redis-data
+# Test environment: no password. Access is limited to the app and load-generator security groups.
+docker run -d --name redis --restart unless-stopped \
+  --network host \
+  --ulimit nofile=65535:65535 \
+  -v /opt/redis-data:/data \
+  ${image} \
+  redis-server --appendonly yes --protected-mode no --bind 0.0.0.0 --maxclients 20000

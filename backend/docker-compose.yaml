@@ -11,7 +11,7 @@ services:
     env_file:
       - .env
     environment:
-      MONGO_URI: mongodb://mongo:27017/${MONGO_DB:-hof}?authSource=admin
+      MONGO_URI: ${MONGO_URI}
     volumes:
       - ./logs:/app/logs
     restart: unless-stopped
@@ -51,25 +51,37 @@ services:
       retries: 5
       start_period: 30s
 
+
   mongo:
     image: mongo:7.0
     container_name: hof-mongo
     restart: unless-stopped
+    command: ["mongod", "--auth", "--bind_ip_all"]
     environment:
-      # Only applied the first time the data volume is created.
       MONGO_INITDB_ROOT_USERNAME: ${MONGO_USER:-hof}
       MONGO_INITDB_ROOT_PASSWORD: ${MONGO_PASSWORD:-change-me}
     ports:
-      # Bound to localhost only, for mongosh / Compass. The backend reaches Mongo over the compose network.
       - "127.0.0.1:27017:27017"
     volumes:
       - mongo_data:/data/db
     healthcheck:
-      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
+      test:
+        - CMD
+        - mongosh
+        - --quiet
+        - --username
+        - ${MONGO_USER:-hof}
+        - --password
+        - ${MONGO_PASSWORD:-change-me}
+        - --authenticationDatabase
+        - admin
+        - --eval
+        - db.adminCommand('ping').ok
       interval: 10s
       timeout: 10s
       retries: 10
       start_period: 20s
+
 
 volumes:
   redis_data:

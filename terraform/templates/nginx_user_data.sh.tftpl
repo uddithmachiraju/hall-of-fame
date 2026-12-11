@@ -1,0 +1,25 @@
+#!/bin/bash
+set -euxo pipefail
+exec > >(tee /var/log/nginx-bootstrap.log) 2>&1
+
+cat >/etc/sysctl.d/99-bench.conf <<'SYSCTL'
+net.core.somaxconn = 65535
+net.ipv4.tcp_max_syn_backlog = 65535
+net.ipv4.ip_local_port_range = 1024 65000
+net.ipv4.tcp_tw_reuse = 1
+fs.file-max = 1000000
+SYSCTL
+sysctl --system
+
+dnf install -y nginx
+echo "${nginx_conf_b64}" | base64 -d > /etc/nginx/nginx.conf
+
+mkdir -p /etc/systemd/system/nginx.service.d
+cat >/etc/systemd/system/nginx.service.d/limits.conf <<'LIMITS'
+[Service]
+LimitNOFILE=200000
+LIMITS
+
+systemctl daemon-reload
+nginx -t
+systemctl enable --now nginx

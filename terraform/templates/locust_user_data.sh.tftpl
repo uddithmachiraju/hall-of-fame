@@ -1,0 +1,32 @@
+#!/bin/bash
+set -euxo pipefail
+exec > >(tee /var/log/locust-bootstrap.log) 2>&1
+
+cat >/etc/sysctl.d/99-bench.conf <<'SYSCTL'
+net.ipv4.ip_local_port_range = 1024 65000
+net.ipv4.tcp_tw_reuse = 1
+net.core.somaxconn = 65535
+fs.file-max = 1000000
+SYSCTL
+sysctl --system
+
+cat >/etc/security/limits.d/99-bench.conf <<'LIMITS'
+*    soft    nofile    200000
+*    hard    nofile    200000
+LIMITS
+
+dnf install -y python3.11 python3.11-pip python3.11-devel gcc git htop
+python3.11 -m venv /opt/venv
+/opt/venv/bin/pip install --upgrade pip
+/opt/venv/bin/pip install locust redis pymongo
+chmod -R a+rX /opt/venv
+
+# Convenience variables for seeding and test scripts (test environment only: contains the JWT secret).
+cat >/etc/profile.d/bench.sh <<'BENCHENV'
+export BENCH_TARGET_HOST=${target_host}
+export BENCH_REDIS_URL=${redis_url}
+export BENCH_MONGO_URI=${mongo_uri}
+export JWT_SECRET_KEY=${jwt_secret}
+export PATH=/opt/venv/bin:$PATH
+BENCHENV
+chmod 644 /etc/profile.d/bench.sh

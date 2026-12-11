@@ -1,0 +1,47 @@
+# Copy to terraform.tfvars and edit. terraform.tfvars is git-ignored.
+# Defaults below fit an AWS limit of 16 vCPUs: 2 x c6i.xlarge app (8) + nginx (2) + Redis (2) + Mongo (2) = 14.
+
+region      = "ap-south-1"
+name_prefix = "leaderboard-bench"
+
+# Your public IP so your own machine can reach the front door on port 80 (find it with: curl ifconfig.me).
+# Must be a /32. 0.0.0.0/0 is rejected. If your IP changes, edit this and run `terraform apply` (only a firewall rule changes).
+client_cidr_blocks = ["203.0.113.10/32"]
+
+# Quota check: Terraform stops at plan time if the peak vCPU use would exceed this.
+vcpu_quota = 16
+
+# ---- Mode 1 (default): fixed app instances behind an nginx instance (public Elastic IP)
+enable_autoscaling = false
+app_instance_count = 2
+
+# ---- Mode 2: Auto Scaling group behind an ALB (internet-facing when client_cidr_blocks is set; no nginx instance)
+# 16-vCPU budget: Redis 2 + Mongo 2 + up to 3 x c6i.xlarge (12) = 16
+# enable_autoscaling   = true
+# asg_min_size         = 1
+# asg_desired_capacity = 1
+# asg_max_size         = 3
+# asg_cpu_target       = 60
+
+# ---- Instance sizes (use fixed-performance families, not burstable t-types)
+app_instance_type   = "c6i.xlarge"
+nginx_instance_type = "c6i.large"
+redis_instance_type = "c6i.large"
+mongo_instance_type = "m6i.large"
+
+# No load-generator instance: you run your own script from your machine.
+locust_instance_count = 0
+
+# ---- Application
+ranking_backend   = "redis"
+ranking_board_set = "global_all_time"
+bench_game_slug   = "bench-game"
+
+# Add any other environment variables your app settings require:
+# extra_app_env = {
+#   FRONTEND_URL = "http://localhost"
+# }
+
+# SSH is optional: leave empty and use SSM Session Manager (see `terraform output ssm_connect_commands`).
+# admin_cidr_blocks = ["203.0.113.10/32"]
+# key_name          = "my-key-pair"

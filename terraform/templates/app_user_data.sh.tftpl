@@ -1,0 +1,56 @@
+#!/bin/bash
+set -euxo pipefail
+exec > >(tee /var/log/app-bootstrap.log) 2>&1
+
+# ---- kernel / file-descriptor tuning for many concurrent connections
+cat >/etc/sysctl.d/99-bench.conf <<'SYSCTL'
+net.core.somaxconn = 65535
+net.ipv4.tcp_max_syn_backlog = 65535
+net.ipv4.ip_local_port_range = 1024 65000
+net.ipv4.tcp_tw_reuse = 1
+fs.file-max = 1000000
+SYSCTL
+sysctl --system
+
+# ---- docker
+dnf install -y docker
+systemctl enable --now docker
+
+# ---- application environment
+cat >/etc/app.env <<'APPENV'
+%{ for key, value in env ~}
+${key}=${value}
+%{ endfor ~}
+APPENV
+
+if [ "${workers}" = "auto" ]; then
+  WORKERS="$(nproc)"
+else
+  WORKERS="${workers}"
+fi
+echo "WORKERS=$WORKERS" >> /etc/app.env
+chmod 600 /etc/app.env
+
+# ---- pull the image (keeps retrying ~30 min so you can push it after `terraform apply`)
+pulled=0
+for attempt in $(seq 1 90); do
+  if aws ecr get-login-password --region ${region} | docker login --username AWS --password-stdin ${ecr_registry} \
+     && docker pull ${image}; then
+    pulled=1
+    break
+  fi
+  echo "image not available yet (attempt $attempt); retrying in 20s"
+  sleep 20
+done
+
+if [ "$pulled" != "1" ]; then
+  echo "could not pull ${image}; push it, then run: sudo bash /var/lib/cloud/instance/scripts/part-001" >&2
+  exit 1
+fi
+
+# ---- run (host networking avoids the docker proxy; the app listens on 8000)
+docker run -d --name app --restart unless-stopped \
+  --network host \
+  --env-file /etc/app.env \
+  --ulimit nofile=65535:65535 \
+  ${image}
