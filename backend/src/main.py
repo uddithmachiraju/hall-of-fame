@@ -18,8 +18,12 @@ from src.core.redis import check_redis_health
 from src.db.indexes import create_indexes
 from src.db.mongo_db import check_db_health
 from src.utils.timing import begin_request, write_record
+from opentelemetry.instrumentation.fastapi import FastAPIInstrumentor
+from src.config.telemetry import configure_telemetry
+
 
 settings = get_settings()
+provider, tracer = configure_telemetry()
 
 
 def _redact_uri(uri: str) -> str:
@@ -57,11 +61,14 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     await create_indexes()
 
     yield
+    provider.shutdown()
 
     logger.info("app_stopping", env=settings.ENV, version=settings.APP_VERSION)
 
 
 app = FastAPI(title=settings.APP_NAME, version=settings.APP_VERSION, lifespan=lifespan, debug=settings.DEBUG)
+FastAPIInstrumentor.instrument_app(app)
+
 app.add_middleware(
     CORSMiddleware, allow_origins=["*"], allow_credentials=True, allow_methods=["*"], allow_headers=["*"]
 )

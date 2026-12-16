@@ -4,14 +4,23 @@ services:
       context: .
       dockerfile: Dockerfile
     container_name: hof-backend
-    command:
-      python -m src.main
+    command: python -m src.main
     expose:
       - 8000
     env_file:
       - .env
     environment:
+
+      # MongoDB Configuration
       MONGO_URI: ${MONGO_URI}
+
+      # OpenTelemetry Configuration
+      OTEL_SERVICE_NAME: leaderboard-api
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4317
+      OTEL_EXPORTER_OTLP_PROTOCOL: grpc
+      OTEL_TRACES_EXPORTER: otlp
+      OTEL_RESOURCE_ATTRIBUTES: deployment.environment=development
+
     volumes:
       - ./logs:/app/logs
     restart: unless-stopped
@@ -22,6 +31,8 @@ services:
         condition: service_healthy
       mongo:
         condition: service_healthy
+      jaeger:
+        condition: service_started
 
   nginx:
     image: nginx:latest
@@ -81,6 +92,16 @@ services:
       timeout: 10s
       retries: 10
       start_period: 20s
+
+  jaeger:
+    image: cr.jaegertracing.io/jaegertracing/jaeger:2.23.0
+    container_name: hof-jaeger
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:16686:16686"
+    expose:
+      - "4317"
+      - "4318"
 
 
 volumes:

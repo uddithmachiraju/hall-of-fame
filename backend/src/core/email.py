@@ -6,9 +6,10 @@ from email.mime.text import MIMEText
 
 from src.config.logging import get_logger
 from src.config.settings import settings
+from src.core.deps_container import get_tracer
 
 logger = get_logger(__name__)
-
+tracer = get_tracer()
 
 def generate_token() -> str:
     """Generates a random token for email verification."""
@@ -25,31 +26,37 @@ def hash_token(token: str) -> str:
 def _send_email(to_email: str, subject: str, html_body: str, text_body: str) -> bool:
     """Send an email using SMTP."""
 
-    if not settings.SMTP_HOST:
-        logger.info("email_skipped_no_smtp", to=to_email, subject=subject, preview=text_body[:200])
+    with tracer.start_as_current_span("email.smtp_send") as span:
+        span.set_attribute("email.subject", subject)
 
-        return True
+        if not settings.SMTP_HOST:
+            logger.info("email_skipped_no_smtp", to=to_email, subject=subject, preview=text_body[:200])
 
-    msg = MIMEMultipart("alternative")
-    msg["Subject"] = subject
-    msg["From"] = settings.SMTP_FROM_EMAIL
-    msg["To"] = to_email
-    msg.attach(MIMEText(text_body, "plain"))
-    msg.attach(MIMEText(html_body, "html"))
+            return True
 
-    try:
-        with smtplib.SMTP(settings.SMTP_HOST, settings.SMTP_PORT) as server:
-            if settings.SMTP_USE_TLS:
-                server.starttls()
-            if settings.SMTP_USERNAME and settings.SMTP_PASSWORD:
-                server.login(settings.SMTP_USERNAME, settings.SMTP_PASSWORD)
-            server.sendmail(settings.SMTP_FROM_EMAIL, to_email, msg.as_string())
+        msg = MIMEMultipart("alternative")
+        msg["Subject"] = subject
+        msg["From"] = settings.SMTP_FROM_EMAIL
+        msg["To"] = to_email
+        msg.attach(MIMEText(text_body, "plain"))
+        msg.attach(MIMEText(html_body, "html"))
 
-        logger.info("email_sent", to=to_email, subject=subject)
-        return True
-    except Exception as e:
-        logger.error("email_send_failed", to=to_email, subject=subject, error=str(e))
-        return False
+        try:
+            with smtplib.SMTP(settings.SMTP_HOST, settings.SMTP_PORT) as server:
+                if settings.SMTP_USE_TLS:
+                    server.starttls()
+                if settings.SMTP_USERNAME and settings.SMTP_PASSWORD:
+                    server.login(settings.SMTP_USERNAME, settings.SMTP_PASSWORD)
+                server.sendmail(settings.SMTP_FROM_EMAIL, to_email, msg.as_string())
+
+            span.set_attribute("email.sent", True)
+            logger.info("email_sent", to=to_email, subject=subject)
+            return True
+        except Exception as e:
+            span.record_exception(e)
+            span.set_attribute("email.success", False)
+            logger.error("email_send_failed", to=to_email, subject=subject, error=str(e))
+            return False
 
 
 def send_verification_email(to_email: str, username: str, token: str) -> bool:

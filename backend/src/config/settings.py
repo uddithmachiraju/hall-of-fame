@@ -14,7 +14,7 @@ class Settings(BaseSettings):
     DEBUG: bool = Field(default=False, description="Debug mode")
     HOST: str = Field(default="0.0.0.0", description="Host to run the application on")
     PORT: int = Field(default=8000, description="Port to run the application on")
-    APP_BASE_URL: str = Field(default="http://localhost:8000", description="Base URL for the application")
+    APP_BASE_URL: str = Field(default="http://localhost:80", description="Base URL for the application")
     APP_VERSION: str = Field(default="0.1.0", description="Application version")
 
     # Database Settings
@@ -97,6 +97,10 @@ class Settings(BaseSettings):
             "worse than N is reported as rank N+1 (bounded cost per board, Mongo ranking backend)"
         ),
     )
+
+    # OpenTelemetry Settings
+    OTEL_SERVICE_NAME: str = Field(default="leaderboard-api", description="OpenTelemetry service name")
+    OTEL_DEPLOYMENT_ENVIRONMENT: str = Field(default="development", description="OpenTelemetry deployment environment")
 
     class Config:
         env_file = ".env"

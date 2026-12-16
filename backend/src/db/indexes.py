@@ -24,6 +24,5 @@ async def create_indexes():
         ],
         name="idx_events_game_history",
     )
-    # Logout / refresh look tokens up by jti; without this index every call is a collection scan.
     await db.refresh_tokens.create_index("jti", unique=True, name="idx_refresh_jti")
     await db.refresh_tokens.create_index("expires_at", expireAfterSeconds=0, name="idx_refresh_expires_ttl")
