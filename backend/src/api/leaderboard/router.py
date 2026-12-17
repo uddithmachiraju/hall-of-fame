@@ -28,5 +28,5 @@ async def get_leaderboard(
     """Get the leaderboard for a specific game."""
 
     return await leaderboard_service.get_leaderboard(
-        game_id=game_id, period="daily", scope="global", region_code="", offset=0, db=db, redis=redis
+        game_id=game_id, period=period, scope=scope, region_code=region_code, offset=offset, db=db, redis=redis
     )

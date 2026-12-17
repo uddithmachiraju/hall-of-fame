@@ -1,9 +1,8 @@
 from datetime import datetime, timedelta, timezone
-
+from src.core.deps_container import get_tracer, get_redis_service
 from bson import ObjectId
 from motor.motor_asyncio import AsyncIOMotorDatabase
 from redis.asyncio import Redis
-
 from src.config.logging import get_logger
 from src.schemas.leaderboards import (
     BoardSpecification,
@@ -11,9 +10,9 @@ from src.schemas.leaderboards import (
     LeaderboardResponse,
 )
 from src.utils.cache import _get_cache_or_load
-from src.services.ranking.factory import get_ranking_backend
 
 logger = get_logger(__name__)
+tracer = get_tracer()
 
 
 BUCKET_BITS = 22
@@ -33,22 +32,18 @@ def build_leaderboard_specs(
         raise ValueError("now must be timezone-aware")
 
     epoch = game_epoch or datetime(2026, 1, 1, tzinfo=timezone.utc)
-
     day_start = now.replace(
         hour=0,
         minute=0,
         second=0,
         microsecond=0,
     )
-
     week_start = day_start - timedelta(days=day_start.weekday())
-
     month_start = day_start.replace(day=1)
-
     next_month = (month_start + timedelta(days=32)).replace(day=1)
-
     iso = week_start.isocalendar()
 
+    # Define the leaderboard periods and their corresponding start and end times, as well as the resolution in seconds.
     periods = [
         (
             "all_time",
@@ -87,6 +82,7 @@ def build_leaderboard_specs(
 
     boards = []
 
+    # Iterate through each scope and period to generate the corresponding leaderboard specifications.
     for scope, scope_token in scopes:
         for period_type, label, start, end, resolution in periods:
             bucket = min(
@@ -122,6 +118,8 @@ async def get_leaderboard(
 ) -> LeaderboardResponse:
     """Fetch leaderboard entries from the configured ranking backend."""
 
+    redis_service = get_redis_service()
+
     if offset < 0:
         raise ValueError("Offset cannot be negative")
 
@@ -142,6 +140,7 @@ async def get_leaderboard(
         raise ValueError("Invalid leaderboard period.")
 
     try:
+        # Fetch the game document from cache or database
         game = await _get_cache_or_load(
             redis,
             f"game:{game_id}",
@@ -157,12 +156,15 @@ async def get_leaderboard(
         if not game:
             raise ValueError("Game not found or inactive.")
 
-        boards = build_leaderboard_specs(
-            game_slug=game_id,
-            now=datetime.now(timezone.utc),
-            region_code=(region_code if scope == "regional" else None),
-        )
+        # Build the leaderboard specifications based on the game and request parameters
+        with tracer.start_as_current_span("leaderboard.build_leaderboard_specs"):
+            boards = build_leaderboard_specs(
+                game_slug=game_id,
+                now=datetime.now(timezone.utc),
+                region_code=(region_code if scope == "regional" else None),
+            )
 
+        # Find the specific leaderboard board that matches the requested scope and period
         board = next(
             (b for b in boards if b.scope == scope and b.period_type == period),
             None,
@@ -171,8 +173,13 @@ async def get_leaderboard(
         if board is None:
             raise ValueError("Leaderboard not found.")
 
-        ranking_backend = get_ranking_backend(db, redis)
-        total_count, entries = await ranking_backend.get_top(board.key, offset, 10)
+        # Fetch the leaderboard entries from the ranking backend (mongo, redis)
+        # ranking_backend = get_ranking_backend(db, redis)
+
+        # redis_service = get_redis_service()
+
+        # Fetch the top entries from the leaderboard using the Redis service
+        total_count, entries = await redis_service.get_top(board.key, offset, 10)
         player_ids = [player_id for player_id, _ in entries]
 
         usernames = {}
@@ -185,10 +192,12 @@ async def get_leaderboard(
                     object_ids.append(ObjectId(player_id))
 
             if object_ids:
-                cursor = await db.users.find(
-                    {"_id": {"$in": object_ids}},
-                    {"username": 1},
-                ).to_list(length=len(object_ids))
+                # Fetch usernames for the player IDs from the database
+                with tracer.start_as_current_span("mongodb.retrieve_usernames"):
+                    cursor = await db.users.find(
+                        {"_id": {"$in": object_ids}},
+                        {"username": 1},
+                    ).to_list(length=len(object_ids))
 
                 usernames = {str(player["_id"]): player.get("username") for player in cursor}
 

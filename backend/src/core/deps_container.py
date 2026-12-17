@@ -1,31 +1,40 @@
-from dataclasses import dataclass, field
+from __future__ import annotations
 
-from redis.asyncio import Redis
+from dataclasses import dataclass, field
 from opentelemetry import trace
-from src.core.redis import get_redis_client
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from src.services.redis_service.redis_service import RedisServer
 
 
 @dataclass
 class AppComponents:
-    """A single container for all the components of the application."""
+    """Central container for application components."""
 
-    redis_service: Redis | None = field(default=None)
+    redis_service: RedisServer | None = field(default=None)
 
     async def initialize(self):
-        """Initialize all components of the application."""
-        # Initialize Redis service
-        self.redis_service = await get_redis_client()
+        """Initialize all application components."""
+
+        from src.services.redis_service.redis_service import RedisServer
+
+        self.redis_service = RedisServer()
+
 
     @property
-    def redis(self) -> Redis:
+    def redis(self) -> "RedisServer":
         """Get the Redis service instance."""
+
         if self.redis_service is None:
             raise RuntimeError("Redis service is not initialized.")
+
         return self.redis_service
+
 
     @property
     def tracer(self):
-        """Get the OpenTelemetry tracer instance."""
+        """Get the OpenTelemetry tracer."""
 
         return trace.get_tracer("leaderboard-api")
 
@@ -33,14 +42,9 @@ class AppComponents:
 container = AppComponents()
 
 
-def get_redis_service() -> Redis:
-    """Get the Redis service instance."""
-
-    if container.redis_service is None:
-        raise RuntimeError("Redis service is not initialized.")
+def get_redis_service() -> "RedisServer":
     return container.redis
 
-def get_tracer():
-    """Get the OpenTelemetry tracer instance."""
 
+def get_tracer():
     return container.tracer

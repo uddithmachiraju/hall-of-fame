@@ -2,10 +2,11 @@ from typing import Awaitable, Callable
 
 from bson import json_util
 from redis.asyncio import Redis
-
+from src.core.deps_container import get_tracer
 from src.config.logging import get_logger
 
 logger = get_logger(__name__)
+tracer = get_tracer()
 
 
 async def _get_cache_or_load(
@@ -16,7 +17,9 @@ async def _get_cache_or_load(
     cache_healthy = True
 
     try:
-        raw = await redis.get(key)
+        # Attempt to retrieve the value from Redis cache
+        with tracer.start_as_current_span("redis.get_cache"):
+            raw = await redis.get(key)
         if raw is not None:
             logger.info("cache_hit", key=key)
             return json_util.loads(raw)
@@ -24,11 +27,16 @@ async def _get_cache_or_load(
         cache_healthy = False
         logger.error("redis_error", error=str(e))
 
-    value = await loader()
+    # If the value is not found in cache or if there was an error, load it from the database
+    logger.info("cache_miss", key=key)
+    with tracer.start_as_current_span("db.load_from_loader"):
+        value = await loader()
 
     if cache_healthy:
         try:
-            await redis.set(key, json_util.dumps(value), ex=ttl if value is not None else 30)
+            # Store the value in Redis cache with an expiration time (TTL)
+            with tracer.start_as_current_span("redis.set_cache"):
+                await redis.set(key, json_util.dumps(value), ex=ttl if value is not None else 30)
         except Exception as e:
             logger.error("redis_error", error=str(e))
 
