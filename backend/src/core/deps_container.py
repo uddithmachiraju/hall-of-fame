@@ -18,8 +18,9 @@ class AppComponents:
         """Initialize all application components."""
 
         from src.services.redis_service.redis_service import RedisServer
+        from src.core.redis import get_redis_client
 
-        self.redis_service = RedisServer()
+        self.redis_service = RedisServer(await get_redis_client())
 
 
     @property

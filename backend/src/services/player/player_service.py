@@ -5,48 +5,15 @@ from bson import ObjectId
 from motor.motor_asyncio import AsyncIOMotorDatabase
 from pymongo.errors import PyMongoError
 from redis.asyncio import Redis
-
+from src.core.deps_container import get_redis_service
 from src.config.logging import get_logger
 from src.config.settings import settings
-from src.schemas.leaderboards import BoardSpecification, BoardStanding
 from src.schemas.scores import SubmitScoreRequest, SubmitScoreResponse
-from src.services.leaderboard.leaderboard_service import (
-    SCORE_SHIFT,
-    build_leaderboard_specs,
-)
-from src.services.ranking.factory import get_ranking_backend, select_boards
+from src.services.leaderboard.leaderboard_service import build_leaderboard_specs
 from src.utils.cache import _get_cache_or_load
-from src.utils.timing import timed
+
 
 logger = get_logger(__name__)
-
-
-async def _get_player_standings(redis: Redis, boards: list[BoardSpecification], player_id: str) -> list[BoardStanding]:
-
-    async with redis.pipeline(transaction=False) as pipe:
-        for board in boards:
-            pipe.zscore(board.key, player_id)
-            pipe.zrevrank(board.key, player_id)
-
-        results = await pipe.execute()
-
-    standings = []
-
-    for i, board in enumerate(boards):
-        composite = results[2 * i]
-        rank = results[2 * i + 1]
-
-        standings.append(
-            BoardStanding(
-                board_key=board.key,
-                rank=int(rank) + 1 if rank is not None else None,
-                scope=board.scope,
-                score=int(composite // SCORE_SHIFT) if composite is not None else 0,
-                period_type=board.period_type,
-            )
-        )
-
-    return standings
 
 
 async def submit_score(player_id: str, score_request: SubmitScoreRequest, db: AsyncIOMotorDatabase, redis: Redis) -> SubmitScoreResponse:
@@ -107,18 +74,19 @@ async def submit_score(player_id: str, score_request: SubmitScoreRequest, db: As
         region_code=region,
     )
 
-    boards = select_boards(all_boards)
 
     # Get ranking backend
-    backend = get_ranking_backend(db, redis)
+    # backend = get_ranking_backend(db, redis)
+
+    redis_service = get_redis_service()
 
     # Process score event
-    result = await backend.apply_event(
+    result = await redis_service.apply_event(
         event_id=str(score_request.event_id),
         player_id=player_id,
         game_id=score_request.game_id,
         points=score_request.points,
-        boards=boards,
+        boards=all_boards,
         now=now,
     )
 

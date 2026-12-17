@@ -72,3 +72,11 @@ class LeaderboardResponse:
     entries: list[LeaderboardEntry] = field(
         default_factory=list, metadata={"description": "A list of leaderboard entries."}
     )
+
+
+@dataclass(frozen=True, slots=True)
+class ApplyResult:
+    """Outcome of applying one score event to every target board."""
+
+    duplicate: bool
+    standings: list[BoardStanding]

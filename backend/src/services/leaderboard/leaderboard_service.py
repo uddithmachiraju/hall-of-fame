@@ -9,16 +9,12 @@ from src.schemas.leaderboards import (
     LeaderboardEntry,
     LeaderboardResponse,
 )
+from src.services.redis_service.score_constants import MAX_BUCKET
 from src.utils.cache import _get_cache_or_load
 
 logger = get_logger(__name__)
 tracer = get_tracer()
 
-
-BUCKET_BITS = 22
-SCORE_SHIFT = 1 << BUCKET_BITS
-MAX_BUCKET = SCORE_SHIFT - 1
-MAX_SCORE = (1 << 31) - 1
 
 LEADERBOARD_RETENTION_DAYS = 7
 
