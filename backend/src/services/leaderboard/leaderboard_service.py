@@ -9,7 +9,7 @@ from src.schemas.leaderboards import (
     LeaderboardEntry,
     LeaderboardResponse,
 )
-from src.services.redis_service.score_constants import MAX_BUCKET
+from src.services.redis.score_constants import MAX_BUCKET
 from src.utils.cache import _get_cache_or_load
 
 logger = get_logger(__name__)

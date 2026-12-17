@@ -17,7 +17,6 @@ from src.core.deps_container import container
 from src.core.redis import check_redis_health
 from src.db.indexes import create_indexes
 from src.db.mongo_db import check_db_health
-from src.utils.timing import begin_request, write_record
 from opentelemetry.instrumentation.fastapi import FastAPIInstrumentor
 from src.config.telemetry import configure_telemetry
 
@@ -83,16 +82,11 @@ async def add_process_time_header(request: Request, call_next):
     """Middleware to add process time header to the response."""
 
     start_time = time.perf_counter()
-    timings = begin_request() if settings.REQUEST_TIMING_ENABLED else None
 
     response = await call_next(request)
 
     elapsed_ms = (time.perf_counter() - start_time) * 1000
     response.headers["X-Process-Time"] = f"{elapsed_ms:.2f}"  # milliseconds
-
-    if timings is not None:
-        timings.add("total_request", elapsed_ms)
-        write_record("logs/request_timings.jsonl", request.method, request.url.path, response.status_code, timings)
 
     return response
 

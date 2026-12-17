@@ -4,7 +4,6 @@ from redis.asyncio import Redis
 from redis.exceptions import RedisError
 
 from src.config.logging import get_logger
-from src.utils.timing import timed
 from src.schemas.leaderboards import (
     BoardSpecification,
     BoardStanding,
@@ -87,13 +86,13 @@ class RedisDB(RankingBackend):
             )
 
         try:
-            reply = await timed("lua_script", self._script(keys=keys, args=args))
+            reply = self._script(keys=keys, args=args)
 
             if not reply:
                 raise RuntimeError("Empty Redis Lua response.")
 
             if int(reply[0]) == 0:
-                standings = await timed("dup_standings", self.get_standings(boards, player_id))
+                standings = await self.get_standings(boards, player_id)
 
                 return ApplyResult(
                     duplicate=True,

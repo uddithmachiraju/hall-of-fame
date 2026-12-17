@@ -19,7 +19,6 @@ from src.services.ranking.encoding import (
     MAX_SCORE,
     SCORE_SHIFT,
 )
-from src.utils.timing import record, timed
 
 logger = get_logger(__name__)
 
@@ -119,9 +118,7 @@ class MongoDB(RankingBackend):
         if self._rank_scan_cap > 0:
             options["limit"] = self._rank_scan_cap
 
-        ahead = await timed(
-            "rank_count",
-            self.scores.count_documents(
+        ahead = await self.scores.count_documents(
                 {
                     "board_key": board_key,
                     "$or": [
@@ -133,8 +130,7 @@ class MongoDB(RankingBackend):
                     ],
                 },
                 **options,
-            ),
-        )
+            )
 
         return ahead + 1
 
@@ -145,21 +141,18 @@ class MongoDB(RankingBackend):
             wait_start = time.perf_counter()
 
             async with self._rank_slots:
-                record("rank_slot_wait", (time.perf_counter() - wait_start) * 1000)
                 return await self._rank_of(board_key, player_id, composite)
 
-        return list(await timed("rank_phase", asyncio.gather(*(one(key, composite) for key, composite in targets))))
+        return asyncio.gather(*(one(key, composite) for key, composite in targets))
 
     async def _read_composites(self, board_keys: list[str], player_id: str) -> dict[str, int]:
         """One query for the player's stored score on every board."""
 
-        docs = await timed(
-            "board_read",
-            self.scores.find(
-                {"board_key": {"$in": board_keys}, "player_id": player_id},
-                {"_id": 0, "board_key": 1, "score": 1},
-            ).to_list(length=len(board_keys)),
-        )
+        docs = await self.scores.find(
+            {"board_key": {"$in": board_keys}, "player_id": player_id},
+            {"_id": 0, "board_key": 1, "score": 1},
+        ).to_list(length=len(board_keys)),
+
 
         return {doc["board_key"]: int(doc["score"]) for doc in docs}
 
@@ -204,7 +197,7 @@ class MongoDB(RankingBackend):
         ]
 
         try:
-            await timed("board_update", self.scores.bulk_write(ops, ordered=False))
+            await self.scores.bulk_write(ops, ordered=False)
 
         except BulkWriteError as exc:
             # Two requests for the same new player can both try to insert the (board, player) row.
@@ -215,7 +208,7 @@ class MongoDB(RankingBackend):
                 raise
 
             retry = [ops[err["index"]] for err in errors]
-            await timed("board_update_retry", self.scores.bulk_write(retry, ordered=False))
+            await self.scores.bulk_write(retry, ordered=False)
 
     async def apply_event(
         self,
@@ -230,18 +223,15 @@ class MongoDB(RankingBackend):
         """Apply an event and update all associated leaderboard standings."""
 
         try:
-            await timed(
-                "dup_detect_insert",
-                self.events.insert_one(
-                    {
-                        "_id": event_id,
-                        "player_id": player_id,
+            await self.events.insert_one(
+                {
+                    "_id": event_id,
+                    "player_id": player_id,
                         "game_id": game_id,
                         "points": points,
                         "occurred_at": now,
                     }
                 ),
-            )
 
             await self._upsert_scores(boards, player_id, points)
 
@@ -254,8 +244,7 @@ class MongoDB(RankingBackend):
             # Event already processed.
             return ApplyResult(
                 duplicate=True,
-                standings=await timed("dup_standings", self.get_standings(boards, player_id, with_rank=self._rank_on_write)),
-            )
+                standings=await self.get_standings(boards, player_id, with_rank=self._rank_on_write)),
 
         except PyMongoError as exc:
             logger.error(

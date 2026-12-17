@@ -5,7 +5,7 @@ from opentelemetry import trace
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from src.services.redis_service.redis_service import RedisServer
+    from src.services.redis.redis_service import RedisServer
 
 
 @dataclass
@@ -17,7 +17,7 @@ class AppComponents:
     async def initialize(self):
         """Initialize all application components."""
 
-        from src.services.redis_service.redis_service import RedisServer
+        from src.services.redis.redis_service import RedisServer
         from src.core.redis import get_redis_client
 
         self.redis_service = RedisServer(await get_redis_client())

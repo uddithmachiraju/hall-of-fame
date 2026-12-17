@@ -1,7 +1,7 @@
 import json
 from fastapi import HTTPException
 from src.core.deps_container import get_tracer
-from src.services.redis_service.score_constants import SCORE_SHIFT, MAX_SCORE, MAX_BUCKET
+from src.services.redis.score_constants import SCORE_SHIFT, MAX_SCORE, MAX_BUCKET
 from src.config.logging import get_logger
 from src.schemas.leaderboards import BoardSpecification, BoardStanding, ApplyResult
 from redis.asyncio import Redis
