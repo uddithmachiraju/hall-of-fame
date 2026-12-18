@@ -1,8 +1,9 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from opentelemetry import trace
 from typing import TYPE_CHECKING
+
+from opentelemetry import trace
 
 if TYPE_CHECKING:
     from src.services.redis.redis_service import RedisServer
@@ -17,11 +18,10 @@ class AppComponents:
     async def initialize(self):
         """Initialize all application components."""
 
-        from src.services.redis.redis_service import RedisServer
         from src.core.redis import get_redis_client
+        from src.services.redis.redis_service import RedisServer
 
         self.redis_service = RedisServer(await get_redis_client())
-
 
     @property
     def redis(self) -> "RedisServer":
@@ -31,7 +31,6 @@ class AppComponents:
             raise RuntimeError("Redis service is not initialized.")
 
         return self.redis_service
-
 
     @property
     def tracer(self):

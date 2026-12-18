@@ -28,7 +28,7 @@ class BoardStanding:
     scope: str = field(
         default_factory=str, metadata={"description": "The scope of the leaderboard (e.g., global, friends, etc.)."}
     )
-    score: int | None = field(
+    score: float | None = field(
         default_factory=lambda: None, metadata={"description": "The score of the player on the leaderboard."}
     )
     period_type: str = field(
@@ -44,7 +44,7 @@ class LeaderboardEntry:
     rank: int = field(default_factory=int, metadata={"description": "The rank of the player on the leaderboard."})
     player_id: str = field(default_factory=str, metadata={"description": "The ID of the player."})
     username: str | None = field(default_factory=str, metadata={"description": "The username of the player."})
-    score: int = field(default_factory=int, metadata={"description": "The score of the player."})
+    score: float = field(default_factory=float, metadata={"description": "The score of the player."})
 
 
 @dataclass

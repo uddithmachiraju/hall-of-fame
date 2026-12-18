@@ -14,7 +14,6 @@ from src.core.redis import get_redis_client
 from src.db.mongo_db import get_db
 from src.utils.cache import _get_cache_or_load
 
-
 bearer_scheme = HTTPBearer(auto_error=False)
 logger = get_logger(__name__)
 

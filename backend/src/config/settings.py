@@ -25,7 +25,8 @@ class Settings(BaseSettings):
     )
     MONGO_PASSWORD: SecretStr | None = Field(default=None, description="MongoDB password (see MONGO_USER)")
     MONGO_DB: str | None = Field(
-        default=None, description="Database name; docker compose uses it to build MONGO_URI (the app reads the name from the URI)"
+        default=None,
+        description="Database name; docker compose uses it to build MONGO_URI (the app reads the name from the URI)",
     )
 
     # Email Verification Settings
@@ -60,8 +61,12 @@ class Settings(BaseSettings):
     REDIS_CACHE_TTL: int = Field(default=3600, description="Time-to-live for cached items in Redis in seconds")
 
     # Server / driver sizing
-    WORKERS: int = Field(default=1, ge=1, description="Number of uvicorn worker processes (ignored when ENV=development)")
-    MONGO_MIN_POOL_SIZE: int = Field(default=10, ge=0, description="Connections the Mongo driver keeps open per process")
+    WORKERS: int = Field(
+        default=1, ge=1, description="Number of uvicorn worker processes (ignored when ENV=development)"
+    )
+    MONGO_MIN_POOL_SIZE: int = Field(
+        default=10, ge=0, description="Connections the Mongo driver keeps open per process"
+    )
     MONGO_MAX_POOL_SIZE: int = Field(default=100, ge=1, description="Max Mongo connections per process")
 
     # Profiling

@@ -1,6 +1,6 @@
-from fastapi import APIRouter, Depends, Query, Request
+from fastapi import APIRouter, BackgroundTasks, Depends, Query, Request
 from motor.motor_asyncio import AsyncIOMotorDatabase
-from fastapi import BackgroundTasks
+
 import src.services.authentication.auth as auth_service
 from src.db.mongo_db import get_db
 from src.schemas.users import (
@@ -16,7 +16,9 @@ router = APIRouter()
 
 
 @router.post("/register", response_model=UserRegisterResponse, status_code=201)
-async def register(payload: UserRegisterRequest, background_tasks: BackgroundTasks, db: AsyncIOMotorDatabase = Depends(get_db)):
+async def register(
+    payload: UserRegisterRequest, background_tasks: BackgroundTasks, db: AsyncIOMotorDatabase = Depends(get_db)
+):
     """User registration endpoint."""
 
     response = await auth_service.register_user(payload, db, background_tasks)

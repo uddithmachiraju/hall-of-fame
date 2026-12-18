@@ -1,13 +1,16 @@
 from datetime import datetime, timezone
+
 from fastapi import HTTPException
 from motor.motor_asyncio import AsyncIOMotorDatabase
 from pymongo.errors import DuplicateKeyError
-from src.core.deps_container import get_tracer
+
 from src.config.logging import get_logger
+from src.core.deps_container import get_tracer
 from src.schemas.games import Game, GameCreateRequest, GameResponse
 
 logger = get_logger(__name__)
 tracer = get_tracer()
+
 
 async def create_game(payload: GameCreateRequest, db: AsyncIOMotorDatabase) -> Game:
     """Creates a game and return the persisted document of game."""

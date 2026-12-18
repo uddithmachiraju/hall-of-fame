@@ -1,9 +1,11 @@
 from datetime import datetime, timedelta, timezone
-from src.core.deps_container import get_tracer, get_redis_service
+
 from bson import ObjectId
 from motor.motor_asyncio import AsyncIOMotorDatabase
 from redis.asyncio import Redis
+
 from src.config.logging import get_logger
+from src.core.deps_container import get_redis_service, get_tracer
 from src.schemas.leaderboards import (
     BoardSpecification,
     LeaderboardEntry,

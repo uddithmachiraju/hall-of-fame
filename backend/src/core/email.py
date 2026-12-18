@@ -11,6 +11,7 @@ from src.core.deps_container import get_tracer
 logger = get_logger(__name__)
 tracer = get_tracer()
 
+
 def generate_token() -> str:
     """Generates a random token for email verification."""
 

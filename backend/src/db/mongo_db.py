@@ -12,8 +12,8 @@ logger = get_logger(__name__)
 
 @lru_cache
 def get_mongo_client() -> AsyncIOMotorClient:
-    # Credentials given as keyword arguments are used as-is (no URL-escaping needed for characters like "@").
-    # If MONGO_USER/MONGO_PASSWORD are unset, any credentials in MONGO_URI (e.g. Atlas) are used instead.
+    """Get a cached instance of the MongoDB client."""
+
     credentials: dict[str, str] = {}
 
     if settings.MONGO_USER and settings.MONGO_PASSWORD:
@@ -24,7 +24,7 @@ def get_mongo_client() -> AsyncIOMotorClient:
 
     return AsyncIOMotorClient(
         settings.MONGO_URI,
-        **credentials,
+        **credentials,  # type: ignore
         appname=settings.APP_NAME,
         tz_aware=True,
         maxPoolSize=settings.MONGO_MAX_POOL_SIZE,

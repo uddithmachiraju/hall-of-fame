@@ -1,13 +1,14 @@
 import json
-from fastapi import HTTPException
-from src.core.deps_container import get_tracer
-from src.services.redis.score_constants import SCORE_SHIFT, MAX_SCORE, MAX_BUCKET
-from src.config.logging import get_logger
-from src.schemas.leaderboards import BoardSpecification, BoardStanding, ApplyResult
-from redis.asyncio import Redis
-from redis.exceptions import RedisError
 from pathlib import Path
 
+from fastapi import HTTPException
+from redis.asyncio import Redis
+from redis.exceptions import RedisError
+
+from src.config.logging import get_logger
+from src.core.deps_container import get_tracer
+from src.schemas.leaderboards import ApplyResult, BoardSpecification, BoardStanding
+from src.services.redis.score_constants import MAX_BUCKET, MAX_SCORE, SCORE_SHIFT
 
 tracer = get_tracer()
 logger = get_logger(__name__)
@@ -16,7 +17,6 @@ logger = get_logger(__name__)
 IDEMPOTENCY_TTL = 30 * 24 * 60 * 60
 
 
-@staticmethod
 def _boards_json(boards: list[BoardSpecification]) -> str:
 
     return json.dumps([board.key for board in boards])
@@ -31,7 +31,6 @@ class RedisServer:
         self._script_source = script_path.read_text(encoding="utf-8")
         self._script = redis.register_script(self._script_source)
 
-
     async def get_top(self, board_key: str, offset: int, limit: int) -> tuple[int, list[tuple[str, float]]]:
         """Get the top entries from the leaderboard."""
 
@@ -43,13 +42,9 @@ class RedisServer:
                 total, rows = await pipe.execute()
 
         return total, [
-            (
-                member.decode() if isinstance(member, bytes) else member,
-                int(score // SCORE_SHIFT)
-            )
+            (member.decode() if isinstance(member, bytes) else member, int(score // SCORE_SHIFT))
             for member, score in rows
         ]
-
 
     async def get_standings(self, boards: list[BoardSpecification], player_id: str) -> list[BoardStanding]:
         """Get the standings for a player across multiple boards."""
@@ -74,15 +69,16 @@ class RedisServer:
                     board_key=board.key,
                     rank=(int(rank) + 1 if rank is not None else None),
                     scope=board.scope,
-                    score=(int(float(composite) // SCORE_SHIFT) if composite is not None else 0),
+                    score=(float(composite) / SCORE_SHIFT if composite is not None else 0.0),
                     period_type=board.period_type,
                 )
             )
 
         return standings
 
-
-    async def apply_event(self, *, event_id: str, player_id: str, game_id: str, points: int, boards: list[BoardSpecification], now) -> ApplyResult:
+    async def apply_event(
+        self, *, event_id: str, player_id: str, game_id: str, points: int, boards: list[BoardSpecification], now
+    ) -> ApplyResult:
         """Apply an event to the leaderboard."""
 
         if not boards:
@@ -115,9 +111,7 @@ class RedisServer:
         ]
 
         for board in boards:
-            args.extend(
-                [board.bucket, board.expire_at]
-            )
+            args.extend([board.bucket, board.expire_at])
 
         # Execute the Lua script to apply the event and update the leaderboard
         try:

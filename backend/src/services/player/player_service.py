@@ -5,18 +5,20 @@ from bson import ObjectId
 from motor.motor_asyncio import AsyncIOMotorDatabase
 from pymongo.errors import PyMongoError
 from redis.asyncio import Redis
-from src.core.deps_container import get_redis_service
+
 from src.config.logging import get_logger
 from src.config.settings import settings
+from src.core.deps_container import get_redis_service
 from src.schemas.scores import SubmitScoreRequest, SubmitScoreResponse
 from src.services.leaderboard.leaderboard_service import build_leaderboard_specs
 from src.utils.cache import _get_cache_or_load
 
-
 logger = get_logger(__name__)
 
 
-async def submit_score(player_id: str, score_request: SubmitScoreRequest, db: AsyncIOMotorDatabase, redis: Redis) -> SubmitScoreResponse:
+async def submit_score(
+    player_id: str, score_request: SubmitScoreRequest, db: AsyncIOMotorDatabase, redis: Redis
+) -> SubmitScoreResponse:
     """Submit a score and update leaderboard standings."""
 
     try:
@@ -73,7 +75,6 @@ async def submit_score(player_id: str, score_request: SubmitScoreRequest, db: As
         now=now,
         region_code=region,
     )
-
 
     # Get ranking backend
     # backend = get_ranking_backend(db, redis)

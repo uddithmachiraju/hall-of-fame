@@ -1,6 +1,9 @@
-from pydantic import BaseModel, Field
 from uuid import UUID
+
+from pydantic import BaseModel, Field
+
 from src.schemas.leaderboards import BoardStanding
+
 
 class SubmitScoreRequest(BaseModel):
     """Schema for submitting a new score."""
@@ -15,4 +18,6 @@ class SubmitScoreResponse(BaseModel):
 
     event_id: UUID = Field(default=..., description="The event ID associated with the score submission")
     duplicate: bool = Field(default=..., description="Indicates if the score submission was a duplicate")
-    standings: list[BoardStanding] = Field(default=..., description="List of the player's standings across relevant leaderboards")
+    standings: list[BoardStanding] = Field(
+        default=..., description="List of the player's standings across relevant leaderboards"
+    )

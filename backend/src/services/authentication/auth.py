@@ -1,15 +1,17 @@
 import asyncio
 from datetime import datetime, timedelta, timezone
-from opentelemetry import trace
+
 from bson import ObjectId
-from fastapi import HTTPException, Request, status
+from fastapi import BackgroundTasks, HTTPException, Request, status
 from fastapi.responses import HTMLResponse
 from jose import JWTError, jwt  # type: ignore
 from motor.motor_asyncio import AsyncIOMotorDatabase
 from passlib.context import CryptContext
+
 from src.config.logging import get_logger
 from src.config.settings import settings
 from src.core.auth import create_refresh_token, create_user_token
+from src.core.deps_container import get_tracer
 from src.core.email import generate_token, hash_token, send_verification_email
 from src.schemas.users import (
     UserLoginRequest,
@@ -19,8 +21,6 @@ from src.schemas.users import (
     UserRegisterRequest,
     UserRegisterResponse,
 )
-from fastapi import BackgroundTasks
-from src.core.deps_container import get_tracer
 
 tracer = get_tracer()
 logger = get_logger(__name__)
@@ -56,7 +56,9 @@ async def _store_refresh_token(db: AsyncIOMotorDatabase, jti: str, user_id: str)
         )
 
 
-async def register_user(payload: UserRegisterRequest, db: AsyncIOMotorDatabase, background_tasks: BackgroundTasks) -> UserRegisterResponse:
+async def register_user(
+    payload: UserRegisterRequest, db: AsyncIOMotorDatabase, background_tasks: BackgroundTasks
+) -> UserRegisterResponse:
     """Registers a new user in the database."""
 
     # Check if the user already exists
