@@ -1,6 +1,7 @@
 from datetime import datetime, timedelta, timezone
 
 from bson import ObjectId
+from fastapi import HTTPException
 from motor.motor_asyncio import AsyncIOMotorDatabase
 from redis.asyncio import Redis
 
@@ -27,7 +28,7 @@ def build_leaderboard_specs(
     """Generate leaderboard specifications."""
 
     if now.tzinfo is None:
-        raise ValueError("now must be timezone-aware")
+        raise HTTPException(status_code=400, detail="now must be timezone-aware")
 
     epoch = game_epoch or datetime(2026, 1, 1, tzinfo=timezone.utc)
     day_start = now.replace(
@@ -119,13 +120,13 @@ async def get_leaderboard(
     redis_service = get_redis_service()
 
     if offset < 0:
-        raise ValueError("Offset cannot be negative")
+        raise HTTPException(status_code=400, detail="Offset cannot be negative")
 
     if scope == "regional" and not region_code:
-        raise ValueError("Region code is required for regional leaderboards.")
+        raise HTTPException(status_code=400, detail="Region code is required for regional leaderboards.")
 
     if scope not in ("global", "regional"):
-        raise ValueError("Invalid leaderboard scope.")
+        raise HTTPException(status_code=400, detail="Invalid leaderboard scope.")
 
     valid_periods = {
         "daily",
@@ -135,7 +136,7 @@ async def get_leaderboard(
     }
 
     if period not in valid_periods:
-        raise ValueError("Invalid leaderboard period.")
+        raise HTTPException(status_code=400, detail="Invalid leaderboard period.")
 
     try:
         # Fetch the game document from cache or database
@@ -152,7 +153,7 @@ async def get_leaderboard(
         )
 
         if not game:
-            raise ValueError("Game not found or inactive.")
+            raise HTTPException(status_code=404, detail="Game not found or inactive.")
 
         # Build the leaderboard specifications based on the game and request parameters
         with tracer.start_as_current_span("leaderboard.build_leaderboard_specs"):
@@ -169,7 +170,7 @@ async def get_leaderboard(
         )
 
         if board is None:
-            raise ValueError("Leaderboard not found.")
+            raise HTTPException(status_code=404, detail="Leaderboard not found.")
 
         # Fetch the leaderboard entries from the ranking backend (mongo, redis)
         # ranking_backend = get_ranking_backend(db, redis)
@@ -223,7 +224,7 @@ async def get_leaderboard(
         )
 
     except ValueError:
-        raise
+        raise HTTPException(status_code=400, detail="Invalid input parameters.")
 
     except Exception as exc:
         logger.error(
@@ -234,4 +235,4 @@ async def get_leaderboard(
             error=str(exc),
         )
 
-        raise ValueError("Temporarily unavailable.") from exc
+        raise HTTPException(status_code=503, detail="Temporarily unavailable.") from exc

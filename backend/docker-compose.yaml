@@ -50,8 +50,6 @@ services:
     image: redis:latest
     container_name: hof-redis
     command: redis-server --appendonly yes
-    ports:
-      - "6379:6379"
     restart: unless-stopped
     volumes:
       - redis_data:/data

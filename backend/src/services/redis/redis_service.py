@@ -69,7 +69,7 @@ class RedisServer:
                     board_key=board.key,
                     rank=(int(rank) + 1 if rank is not None else None),
                     scope=board.scope,
-                    score=(float(composite) / SCORE_SHIFT if composite is not None else 0.0),
+                    score=(int(float(composite) // SCORE_SHIFT) if composite is not None else 0),
                     period_type=board.period_type,
                 )
             )

@@ -2,6 +2,7 @@ from dataclasses import asdict
 from datetime import datetime, timezone
 
 from bson import ObjectId
+from fastapi import HTTPException
 from motor.motor_asyncio import AsyncIOMotorDatabase
 from pymongo.errors import PyMongoError
 from redis.asyncio import Redis
@@ -36,7 +37,7 @@ async def submit_score(
         )
 
         if not game:
-            raise ValueError("Game not found or inactive.")
+            raise HTTPException(status_code=404, detail="Game not found or inactive.")
 
         # Validate player using cache
         player = await _get_cache_or_load(
@@ -58,13 +59,13 @@ async def submit_score(
             player_id=player_id,
             error=str(exc),
         )
-        raise ValueError("Temporarily unavailable.") from exc
+        raise HTTPException(status_code=503, detail="Temporarily unavailable.") from exc
 
     if not player or not player.get("is_active"):
-        raise ValueError("Player not found or inactive.")
+        raise HTTPException(status_code=404, detail="Player not found or inactive.")
 
     if not game or not game.get("is_active"):
-        raise ValueError("Game not found or inactive.")
+        raise HTTPException(status_code=404, detail="Game not found or inactive.")
 
     # Generate leaderboard specifications only once
     now = datetime.now(timezone.utc)

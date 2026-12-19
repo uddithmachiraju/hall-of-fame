@@ -11,10 +11,12 @@ from redis.exceptions import RedisError
 from redis.typing import XReadGroupResponse
 
 from src.config.logging import get_logger, setup_logging
+from src.core.deps_container import get_tracer
 from src.core.redis import close_redis_client, get_redis_client
 from src.db.mongo_db import close_db, get_db
 
 logger = get_logger(__name__)
+tracer = get_tracer()
 
 stop = asyncio.Event()
 
@@ -49,7 +51,8 @@ async def save(redis: Redis, db: AsyncIOMotorDatabase, stream: str, entries: lis
             done.append(entry_id)
 
     if operations:
-        await db.events.bulk_write(operations, ordered=False)
+        with tracer.start_as_current_span("worker.bulk_write"):
+            await db.events.bulk_write(operations, ordered=False)
 
     # Acknowledge the processed entries and delete them from the stream
     await redis.xack(stream, "event-writers", *done)

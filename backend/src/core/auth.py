@@ -24,8 +24,9 @@ def create_user_token(user_id: str, role: str) -> str:
     jti = str(uuid4())
     user_sub = str(user_id)
     now = datetime.now(timezone.utc)
+
     issued_at = int(now.timestamp())
-    expires_at = int((now + timedelta(hours=settings.EMAIL_VERIFY_EXPIRE_HOURS)).timestamp())
+    expires_at = int((now + timedelta(hours=settings.JWT_ACCESS_TOKEN_EXPIRE_MINUTES)).timestamp())
 
     return jwt.encode(
         {
@@ -34,6 +35,7 @@ def create_user_token(user_id: str, role: str) -> str:
             "iat": issued_at,
             "exp": expires_at,
             "role": role,
+            "type": "access",
         },
         settings.JWT_SECRET_KEY,
         algorithm=settings.JWT_ALGORITHM,
@@ -90,6 +92,10 @@ async def get_current_user(
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid or missing token.")
 
     payload = decode_user_token(credentials.credentials)
+
+    if payload.get("type") != "access":
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid token type.")
+
     user_id = payload.get("sub")
 
     if not user_id:
