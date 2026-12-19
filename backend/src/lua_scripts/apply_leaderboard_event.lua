@@ -5,7 +5,7 @@
 
 -- ARGV:
 -- [1] Idempotency TTL
--- [2] Points
+-- [2] Points (incremental score)
 -- [3] Player ID
 -- [4] SCORE_SHIFT
 -- [5] MAX_SCORE
@@ -58,6 +58,8 @@ if board_count < 1 then
     return redis.error_reply("No leaderboard keys supplied")
 end
 
+-- Validate bucket and expiration arguments.
+
 for i = 1, board_count do
 
     local arg_index = 11 + (i - 1) * 2
@@ -74,7 +76,7 @@ for i = 1, board_count do
     end
 end
 
--- Validate key types before writing.
+-- Validate Redis key types.
 
 local marker_type = redis.call("TYPE", KEYS[1]).ok
 local stream_type = redis.call("TYPE", KEYS[2]).ok
@@ -155,7 +157,6 @@ for i = 3, #KEYS do
     )
 
     -- Expiration handling.
-    -- All-time boards use expire_at = 0.
 
     if expire_at > 0 then
 
@@ -190,7 +191,7 @@ for i = 3, #KEYS do
 
 end
 
--- Record the accepted event.
+-- Append accepted score event to Redis Stream.
 
 redis.call(
     "XADD",
@@ -199,7 +200,7 @@ redis.call(
     "event_id", ARGV[7],
     "player_id", ARGV[3],
     "game_id", ARGV[8],
-    "delta", ARGV[2],
+    "points", ARGV[2],
     "occurred_at", ARGV[9],
     "boards", ARGV[10]
 )
