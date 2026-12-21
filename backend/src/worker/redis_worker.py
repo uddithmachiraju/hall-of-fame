@@ -1,6 +1,7 @@
 import asyncio
 import json
 import signal
+import trace
 from bson import ObjectId
 from datetime import datetime
 from pymongo.errors import PyMongoError
@@ -26,7 +27,6 @@ def to_document(fields: dict) -> dict:
     """Turn the stream entry into a Mongo document."""
 
     return {
-        "_id": ObjectId(),
         "event_id": fields["event_id"],
         "player_id": fields["player_id"],
         "game_id": fields["game_id"],
@@ -36,28 +36,70 @@ def to_document(fields: dict) -> dict:
     }
 
 
+def board_info(board_key: str) -> tuple[str, str]:
+    """lb:{game}:global:{period}:{label} or lb:{game}:regional:{region}:{period}:{label}"""
+
+    parts = board_key.split(":")
+    return ("regional" if len(parts) == 6 else "global"), parts[-2]
+
+
 async def save(redis: Redis, db: AsyncIOMotorDatabase, stream: str, entries: list) -> None:
     """Write the stream entries to MongoDB and acknowledge them in Redis."""
 
-    operations, done = [], []
+    operations, done, event_ids = [], [], []
 
     # Process each entry in the stream
     for entry_id, fields in entries:
+        done.append(entry_id)
         try:
             document = to_document(fields)
-            operations.append(UpdateOne({"_id": document["_id"]}, {"$set": document}, upsert=True))
-            done.append(entry_id)
         except (KeyError, ValueError) as exc:
             logger.error("event_save_error", stream=stream, entry_id=entry_id, error=str(exc))
-            done.append(entry_id)
+            continue
+
+        insert_doc = {k: v for k, v in document.items() if k != "event_id"}
+        insert_doc["scored"] = False
+        operations.append(UpdateOne({"event_id": document["event_id"]}, {"$setOnInsert": insert_doc}, upsert=True))
+        event_ids.append(document["event_id"])
 
     if operations:
-        try:
-            with tracer.start_as_current_span("worker.bulk_write"):
-                    await db.events.bulk_write(operations, ordered=False)
-        except Exception as exc:
-            logger.error("event_save_error", stream=stream, error=str(exc))
-            raise
+        with tracer.start_as_current_span("worker.bulk_write"):
+            await db.events.bulk_write(operations, ordered=False)
+
+        # Apply scores for events not yet counted
+        with tracer.start_as_current_span("worker.find_pending_events"):
+            pending = await db.events.find({"event_id": {"$in": event_ids}, "scored": False}).to_list(None)
+
+        score_ops = []
+        for event in pending:
+            for board_key in event["boards"]:
+                scope, period_type = board_info(board_key)
+                score_ops.append(
+                    UpdateOne(
+                        {"board_key": board_key, "player_id": event["player_id"]},
+                        {
+                            "$inc": {"score": event["points"]},
+                            "$max": {"updated_at": event["occurred_at"]},
+                            "$setOnInsert": {
+                                "game_id": event["game_id"],
+                                "scope": scope,
+                                "period_type": period_type,
+                            },
+                        },
+                        upsert=True,
+                    )
+                )
+
+        if score_ops:
+            with tracer.start_as_current_span("worker.scores_write"):
+                await db.scores.bulk_write(score_ops, ordered=False)
+
+        if pending:
+            with tracer.start_as_current_span("worker.update_pending_events"):
+                await db.events.update_many(
+                    {"event_id": {"$in": [e["event_id"] for e in pending]}}, {"$set": {"scored": True}}
+                )
+
 
     # Acknowledge the processed entries and delete them from the stream
     await redis.xack(stream, "event-writers", *done)
