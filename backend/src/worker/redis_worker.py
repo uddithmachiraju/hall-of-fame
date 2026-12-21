@@ -1,6 +1,7 @@
 import asyncio
 import json
 import signal
+from bson import ObjectId
 from datetime import datetime
 from pymongo.errors import PyMongoError
 from motor.motor_asyncio import AsyncIOMotorDatabase
@@ -25,7 +26,7 @@ def to_document(fields: dict) -> dict:
     """Turn the stream entry into a Mongo document."""
 
     return {
-        "_id": fields["event_id"],
+        "_id": ObjectId(),
         "event_id": fields["event_id"],
         "player_id": fields["player_id"],
         "game_id": fields["game_id"],

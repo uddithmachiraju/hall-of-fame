@@ -7,7 +7,7 @@ from fastapi.responses import HTMLResponse
 from jose import JWTError, jwt  # type: ignore
 from motor.motor_asyncio import AsyncIOMotorDatabase
 from passlib.context import CryptContext
-
+from pymongo.errors import DuplicateKeyError
 from src.config.logging import get_logger
 from src.config.settings import settings
 from src.core.auth import create_refresh_token, create_user_token
@@ -87,8 +87,11 @@ async def register_user(
     }
 
     # Insert the user into the database
-    with tracer.start_as_current_span("mongodb.insert_user"):
-        result = await db.users.insert_one(user_doc)
+    try:
+        with tracer.start_as_current_span("mongodb.insert_user"):
+            result = await db.users.insert_one(user_doc)
+    except DuplicateKeyError as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="User with this email already exists.") from exc
 
     # Generate a verification token and send a verification email
     with tracer.start_as_current_span("auth.generate_verification_token"):
@@ -232,16 +235,29 @@ async def refresh_token(data: UserRefreshTokenRequest, db: AsyncIOMotorDatabase)
     if not jti or not user_id:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid token payload.")
 
+    # Fetch the user role and account status from the db
+    with tracer.start_as_current_span("mongodb.find_user_by_id"):
+        user = await db.users.find_one({"_id": ObjectId(user_id)}, {"role": 1, "is_active": 1})
+
+    if not user:
+        logger.warning("refresh_token_user_not_found", jti=jti, user_id=user_id)
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="User not found.")
+
+    if not user.get("is_active"):
+        logger.warning("refresh_token_user_inactive", jti=jti, user_id=user_id)
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Account is inactive.")
+
+    role = user["role"]
     # Create new access and refresh tokens
     with tracer.start_as_current_span("auth.create_user_token"):
-        new_access_token = create_user_token(user_id=user_id, role=payload.get("role"))  # type: ignore
+        new_access_token = create_user_token(user_id=user_id, role=role)
     with tracer.start_as_current_span("auth.create_refresh_token"):
-        new_refresh_token, new_refresh_token_jti = create_refresh_token(user_id=user_id, role=payload.get("role"))  # type: ignore
+        new_refresh_token, new_refresh_token_jti = create_refresh_token(user_id=user_id, role=role)
 
     # Revoke the old refresh token and store the new one in the database
     with tracer.start_as_current_span("mongodb.revoke_old_refresh_token"):
-        token_doc = await db.refresh_tokens.find_one_and_update(
-            {"jti": jti, "revoked": False},
+        old_doc = await db.refresh_tokens.find_one_and_update(
+            {"jti": jti, "user_id": user_id, "revoked": False},
             {
                 "$set": {
                     "revoked": True,
@@ -252,36 +268,36 @@ async def refresh_token(data: UserRefreshTokenRequest, db: AsyncIOMotorDatabase)
         )
 
     # If the token was not found or already revoked, raise an error
-    if token_doc is None:
+    if old_doc is None:
         with tracer.start_as_current_span("mongodb.check_existing_refresh_token"):
             existing = await db.refresh_tokens.find_one({"jti": jti})
         if not existing:
             logger.warning("refresh_token_not_found", jti=jti, user_id=user_id)
             raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Refresh token not found.")
 
+        # A token that was already revoked is being used again: assume it leaked and kill the whole family.
+        with tracer.start_as_current_span("mongodb.revoke_all_user_tokens"):
+            await db.refresh_tokens.update_many(
+                {"user_id": user_id, "revoked": False},
+                {"$set": {"revoked": True, "revoked_at": datetime.now(timezone.utc)}},
+            )
+
         logger.warning("refresh_token_already_revoked", jti=jti, user_id=user_id)
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Refresh token has been revoked.")
 
-    # Check if the user exists in the database
-    with tracer.start_as_current_span("mongodb.find_user_by_id"):
-        user = await db.users.find_one({"_id": ObjectId(user_id)})
-
-    if not user:
-        logger.warning("refresh_token_user_not_found", jti=jti, user_id=user_id)
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="User not found.")
-
     # Store the new refresh token in the database
-    with tracer.start_as_current_span("auth.store_refresh_token"):
-        await db.refresh_tokens.insert_one(
-            {
-                "jti": new_refresh_token_jti,
-                "user_id": user_id,
-                "issued_at": datetime.now(timezone.utc),
-                "expires_at": datetime.now(timezone.utc) + timedelta(days=settings.JWT_REFRESH_TOKEN_EXPIRE_DAYS),
-                "revoked": False,
-                "replaced_by": None,
-            }
-        )
+    # with tracer.start_as_current_span("auth.store_refresh_token"):
+    #     await db.refresh_tokens.insert_one(
+    #         {
+    #             "jti": new_refresh_token_jti,
+    #             "user_id": user_id,
+    #             "issued_at": datetime.now(timezone.utc),
+    #             "expires_at": datetime.now(timezone.utc) + timedelta(days=settings.JWT_REFRESH_TOKEN_EXPIRE_DAYS),
+    #             "revoked": False,
+    #             "replaced_by": None,
+    #         }
+    #     )
+    await _store_refresh_token(db, new_refresh_token_jti, user_id)
 
     return UserRefreshTokenResponse(
         access_token=new_access_token,

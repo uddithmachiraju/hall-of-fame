@@ -1,4 +1,5 @@
 from fastapi import APIRouter, BackgroundTasks, Depends, Query, Request
+from fastapi.responses import HTMLResponse
 from motor.motor_asyncio import AsyncIOMotorDatabase
 
 import src.services.authentication.auth as auth_service
@@ -25,13 +26,14 @@ async def register(
     return response
 
 
-@router.get("/verify-email", status_code=200)
+@router.get("/verify-email", status_code=200, response_class=HTMLResponse)
 async def verify_email(
     token: str = Query(..., description="The email verification token sent to the user's email."),
     db: AsyncIOMotorDatabase = Depends(get_db),
 ):
     """Email verification endpoint."""
-    await auth_service.verify_email(token, db)
+
+    return await auth_service.verify_email(token, db)
 
 
 @router.post("/login", response_model=UserLoginResponse)

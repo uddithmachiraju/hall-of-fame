@@ -58,6 +58,7 @@ class Settings(BaseSettings):
     LOG_LEVEL: str = Field(default="INFO", description="Logging level")
 
     # Redis Settings
+    REDIS_PASSWORD: str = Field(default=..., description="Redis password for authentication.")
     REDIS_URL: str = Field(default=..., description="Redis connection URL")
     REDIS_MAX_CONNECTIONS: int = Field(
         default=50, description="Maximum number of connections in the Redis connection pool"

@@ -23,7 +23,7 @@ services:
       OTEL_RESOURCE_ATTRIBUTES: deployment.environment=development
 
     volumes:
-      - ./logs:/app/logs
+      - app_logs:/app/logs
     restart: unless-stopped
     stop_grace_period: 30s
     cpus: 8.0
@@ -41,6 +41,7 @@ services:
     container_name: hof-nginx
     ports:
       - "80:80"
+      - "443:443"
     volumes:
       - ./nginx.conf:/etc/nginx/nginx.conf:ro
       - ./nginx/ssl:/etc/nginx/ssl:ro
@@ -52,14 +53,16 @@ services:
   redis:
     image: redis:latest
     container_name: hof-redis
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?set REDIS_PASSWORD in .env}
     command: redis-server --appendonly yes
     restart: unless-stopped
     volumes:
       - redis_data:/data
     healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
-      interval: 1m30s
-      timeout: 30s
+      test: ["CMD-SHELL", "redis-cli -a \"$$REDIS_PASSWORD\" --no-auth-warning ping | grep -q PONG"]
+      interval: 15s
+      timeout: 5s
       retries: 5
       start_period: 30s
 
@@ -70,8 +73,8 @@ services:
     restart: unless-stopped
     command: ["mongod", "--auth", "--bind_ip_all"]
     environment:
-      MONGO_INITDB_ROOT_USERNAME: ${MONGO_USER:-hof}
-      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_PASSWORD:-change-me}
+      MONGO_INITDB_ROOT_USERNAME: ${MONGO_USER:?set MONGO_USER in .env}
+      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_PASSWORD:?set MONGO_PASSWORD in .env}
     ports:
       - "127.0.0.1:27017:27017"
     volumes:
@@ -82,9 +85,9 @@ services:
         - mongosh
         - --quiet
         - --username
-        - ${MONGO_USER:-hof}
+        - ${MONGO_USER}
         - --password
-        - ${MONGO_PASSWORD:-change-me}
+        - ${MONGO_PASSWORD}
         - --authenticationDatabase
         - admin
         - --eval
@@ -120,3 +123,4 @@ services:
 volumes:
   redis_data:
   mongo_data:
+  app_logs:
