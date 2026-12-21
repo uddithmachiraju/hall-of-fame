@@ -14,9 +14,9 @@ from src.api.players.router import router as player_router
 from src.config.logging import get_logger, setup_logging
 from src.config.settings import get_settings
 from src.core.deps_container import container
-from src.core.redis import check_redis_health
+from src.core.redis import check_redis_health, close_redis_client
 from src.db.indexes import create_indexes
-from src.db.mongo_db import check_db_health
+from src.db.mongo_db import check_db_health, close_db
 from opentelemetry.instrumentation.fastapi import FastAPIInstrumentor
 from src.config.telemetry import configure_telemetry
 
@@ -35,8 +35,6 @@ def _redact_uri(uri: str) -> str:
 
 setup_logging()
 logger = get_logger(__name__)
-
-app = FastAPI(title=settings.APP_NAME, version=settings.APP_VERSION)
 
 
 @asynccontextmanager
@@ -60,6 +58,8 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     await create_indexes()
 
     yield
+    await close_redis_client()
+    await close_db()
     provider.shutdown()
 
     logger.info("app_stopping", env=settings.ENV, version=settings.APP_VERSION)
@@ -69,7 +69,7 @@ app = FastAPI(title=settings.APP_NAME, version=settings.APP_VERSION, lifespan=li
 FastAPIInstrumentor.instrument_app(app)
 
 app.add_middleware(
-    CORSMiddleware, allow_origins=["*"], allow_credentials=True, allow_methods=["*"], allow_headers=["*"]
+    CORSMiddleware, allow_origins=settings.CORS_ORIGINS, allow_credentials=True, allow_methods=["*"], allow_headers=["*"]
 )
 app.include_router(auth_router, prefix="/auth", tags=["Authentication"])
 app.include_router(game_router, prefix="/games", tags=["Games"])

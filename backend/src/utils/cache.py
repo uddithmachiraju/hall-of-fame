@@ -4,6 +4,9 @@ from bson import json_util
 from redis.asyncio import Redis
 from src.core.deps_container import get_tracer
 from src.config.logging import get_logger
+from src.config.settings import settings
+from bson import ObjectId
+from motor.motor_asyncio import AsyncIOMotorDatabase
 
 logger = get_logger(__name__)
 tracer = get_tracer()
@@ -41,3 +44,14 @@ async def _get_cache_or_load(
             logger.error("redis_error", error=str(e))
 
     return value
+
+
+async def get_cached_player(redis: Redis, db: AsyncIOMotorDatabase, user_id: str) -> dict | None:
+    """Single source for the cached player document. Never includes the password hash."""
+
+    return await _get_cache_or_load(
+        redis=redis,
+        key=f"player:{user_id}",
+        ttl=settings.REDIS_CACHE_TTL,
+        loader=lambda: db.users.find_one({"_id": ObjectId(user_id)}, {"password": 0}),
+    )

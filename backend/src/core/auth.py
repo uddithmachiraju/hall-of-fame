@@ -12,7 +12,7 @@ from src.config.logging import get_logger
 from src.config.settings import settings
 from src.core.redis import get_redis_client
 from src.db.mongo_db import get_db
-from src.utils.cache import _get_cache_or_load
+from src.utils.cache import _get_cache_or_load, get_cached_player
 
 bearer_scheme = HTTPBearer(auto_error=False)
 logger = get_logger(__name__)
@@ -26,7 +26,7 @@ def create_user_token(user_id: str, role: str) -> str:
     now = datetime.now(timezone.utc)
 
     issued_at = int(now.timestamp())
-    expires_at = int((now + timedelta(hours=settings.JWT_ACCESS_TOKEN_EXPIRE_MINUTES)).timestamp())
+    expires_at = int((now + timedelta(minutes=settings.JWT_ACCESS_TOKEN_EXPIRE_MINUTES)).timestamp())
 
     return jwt.encode(
         {
@@ -102,15 +102,20 @@ async def get_current_user(
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid authnetication credentials.")
 
     # user = await db.users.find_one({"_id": ObjectId(user_id)})
-    user = await _get_cache_or_load(
-        redis=redis,
-        key=f"player:{user_id}",
-        ttl=settings.REDIS_CACHE_TTL,
-        loader=lambda: db.users.find_one({"_id": ObjectId(user_id)}, {"password": 0}),
-    )
+    # user = await _get_cache_or_load(
+    #     redis=redis,
+    #     key=f"player:{user_id}",
+    #     ttl=settings.REDIS_CACHE_TTL,
+    #     loader=lambda: db.users.find_one({"_id": ObjectId(user_id)}, {"password": 0}),
+    # )
+
+    user = await get_cached_player(redis, db, user_id)
 
     if not user:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="User not found")
+
+    if not user.get("is_active"):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Account is inactive")
 
     logger.info("user_authenticated", user_id=str(user["_id"]))
     return user

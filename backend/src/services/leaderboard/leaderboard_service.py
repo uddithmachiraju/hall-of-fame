@@ -223,6 +223,9 @@ async def get_leaderboard(
             entries=leaderboard_entries,
         )
 
+    except HTTPException:
+        raise
+
     except ValueError:
         raise HTTPException(status_code=400, detail="Invalid input parameters.")
 

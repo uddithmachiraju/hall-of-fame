@@ -2,7 +2,7 @@ import asyncio
 import json
 import signal
 from datetime import datetime
-
+from pymongo.errors import PyMongoError
 from motor.motor_asyncio import AsyncIOMotorDatabase
 from pymongo import UpdateOne
 from redis import ResponseError
@@ -51,8 +51,12 @@ async def save(redis: Redis, db: AsyncIOMotorDatabase, stream: str, entries: lis
             done.append(entry_id)
 
     if operations:
-        with tracer.start_as_current_span("worker.bulk_write"):
-            await db.events.bulk_write(operations, ordered=False)
+        try:
+            with tracer.start_as_current_span("worker.bulk_write"):
+                    await db.events.bulk_write(operations, ordered=False)
+        except Exception as exc:
+            logger.error("event_save_error", stream=stream, error=str(exc))
+            raise
 
     # Acknowledge the processed entries and delete them from the stream
     await redis.xack(stream, "event-writers", *done)
@@ -114,7 +118,7 @@ async def main() -> None:
                     if entries:
                         await save(redis, db, stream, entries)  # type: ignore
 
-        except (RedisError, ConnectionError) as exc:
+        except (RedisError, ConnectionError, PyMongoError) as exc:
             logger.error("redis_worker_error", error=str(exc))
             await asyncio.sleep(2)
 

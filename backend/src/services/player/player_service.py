@@ -12,7 +12,7 @@ from src.config.settings import settings
 from src.core.deps_container import get_redis_service
 from src.schemas.scores import SubmitScoreRequest, SubmitScoreResponse
 from src.services.leaderboard.leaderboard_service import build_leaderboard_specs
-from src.utils.cache import _get_cache_or_load
+from src.utils.cache import _get_cache_or_load, get_cached_player
 
 logger = get_logger(__name__)
 
@@ -40,17 +40,19 @@ async def submit_score(
             raise HTTPException(status_code=404, detail="Game not found or inactive.")
 
         # Validate player using cache
-        player = await _get_cache_or_load(
-            redis,
-            f"player:{player_id}",
-            settings.REDIS_CACHE_TTL,
-            lambda: db.users.find_one(
-                {
-                    "_id": ObjectId(player_id),
-                    "is_active": True,
-                }
-            ),
-        )
+        # player = await _get_cache_or_load(
+        #     redis,
+        #     f"player:{player_id}",
+        #     settings.REDIS_CACHE_TTL,
+        #     lambda: db.users.find_one(
+        #         {
+        #             "_id": ObjectId(player_id),
+        #             "is_active": True,
+        #         }
+        #     ),
+        # )
+
+        player = await get_cached_player(redis, db, player_id)
 
     except PyMongoError as exc:
         logger.error(

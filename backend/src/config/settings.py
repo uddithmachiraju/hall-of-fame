@@ -16,6 +16,10 @@ class Settings(BaseSettings):
     PORT: int = Field(default=8000, description="Port to run the application on")
     APP_BASE_URL: str = Field(default="http://localhost:80", description="Base URL for the application")
     APP_VERSION: str = Field(default="0.1.0", description="Application version")
+    CORS_ORIGINS: list[str] = Field(
+        default_factory=list,
+        description='Allowed browser origins as a JSON list',
+    )
 
     # Database Settings
     MONGO_URI: str = Field(default=..., description="MongoDB connection URI")
@@ -28,6 +32,10 @@ class Settings(BaseSettings):
         default=None,
         description="Database name; docker compose uses it to build MONGO_URI (the app reads the name from the URI)",
     )
+    MONGO_MIN_POOL_SIZE: int = Field(
+            default=10, ge=0, description="Connections the Mongo driver keeps open per process"
+        )
+    MONGO_MAX_POOL_SIZE: int = Field(default=100, ge=1, description="Max Mongo connections per process")
 
     # Email Verification Settings
     SMTP_HOST: str = Field(default="smtp.gmail.com", description="SMTP server host")
@@ -63,44 +71,6 @@ class Settings(BaseSettings):
     # Server / driver sizing
     WORKERS: int = Field(
         default=1, ge=1, description="Number of uvicorn worker processes (ignored when ENV=development)"
-    )
-    MONGO_MIN_POOL_SIZE: int = Field(
-        default=10, ge=0, description="Connections the Mongo driver keeps open per process"
-    )
-    MONGO_MAX_POOL_SIZE: int = Field(default=100, ge=1, description="Max Mongo connections per process")
-
-    # Profiling
-    REQUEST_TIMING_ENABLED: bool = Field(
-        default=False, description="Write per-request stage timings to logs/request_timings.jsonl"
-    )
-
-    # Ranking Settings
-    RANKING_BACKEND: Literal["redis", "mongo"] = Field(
-        default="redis", description="Backend to use for ranking (redis or mongo)"
-    )
-    RANKING_BOARD_SET: Literal["global_all_time", "all"] = Field(
-        default="global_all_time", description="Set of boards to update for ranking (global_all_time or all)"
-    )
-
-    MONGO_RANK_CONCURRENCY: int = Field(
-        default=8,
-        ge=1,
-        description="Max rank-count queries a single process runs against MongoDB at once (Mongo ranking backend)",
-    )
-    MONGO_RANK_ON_WRITE: bool = Field(
-        default=True,
-        description=(
-            "False = score submissions on the Mongo backend return each board's score with rank=null "
-            "and skip all rank counts; fetch ranks via the leaderboard/rank endpoints instead"
-        ),
-    )
-    MONGO_RANK_SCAN_CAP: int = Field(
-        default=0,
-        ge=0,
-        description=(
-            "0 = exact rank. N > 0 stops each rank count after N index entries, so any player ranked "
-            "worse than N is reported as rank N+1 (bounded cost per board, Mongo ranking backend)"
-        ),
     )
 
     # OpenTelemetry Settings
