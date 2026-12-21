@@ -1,8 +1,6 @@
 import asyncio
 import json
 import signal
-import trace
-from bson import ObjectId
 from datetime import datetime
 from pymongo.errors import PyMongoError
 from motor.motor_asyncio import AsyncIOMotorDatabase
@@ -11,7 +9,7 @@ from redis import ResponseError
 from redis.asyncio import Redis
 from redis.exceptions import RedisError
 from redis.typing import XReadGroupResponse
-
+from src.config.telemetry import configure_telemetry
 from src.config.logging import get_logger, setup_logging
 from src.core.deps_container import get_tracer
 from src.core.redis import close_redis_client, get_redis_client
@@ -138,6 +136,7 @@ async def main() -> None:
     setup_logging()
     redis = await get_redis_client()
     db = await get_db()
+    provider, _ = configure_telemetry()
 
     for sig in (signal.SIGINT, signal.SIGTERM):
         asyncio.get_event_loop().add_signal_handler(sig, stop.set)
@@ -167,6 +166,7 @@ async def main() -> None:
 
     await close_redis_client()
     await close_db()
+    provider.shutdown()
     logger.info("redis_worker_stopped", consumer="worker-1")
 
 

@@ -16,7 +16,7 @@ services:
       MONGO_URI: ${MONGO_URI}
 
       # OpenTelemetry Configuration
-      OTEL_SERVICE_NAME: leaderboard-api
+      OTEL_SERVICE_NAME: hof-api
       OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4317
       OTEL_EXPORTER_OTLP_PROTOCOL: grpc
       OTEL_TRACES_EXPORTER: otlp
@@ -101,6 +101,12 @@ services:
   worker:
     build: { context: ., dockerfile: Dockerfile }
     container_name: hof-worker
+    environment:
+      OTEL_SERVICE_NAME: hof-worker
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4317
+      OTEL_EXPORTER_OTLP_PROTOCOL: grpc
+      OTEL_TRACES_EXPORTER: otlp
+      OTEL_RESOURCE_ATTRIBUTES: deployment.environment=development
     command: python -m src.worker.redis_worker
     env_file: [.env]
     restart: unless-stopped
