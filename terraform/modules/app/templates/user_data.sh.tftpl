@@ -1,0 +1,47 @@
+#!/bin/bash
+set -ex
+
+# Install and start Docker
+dnf install -y docker
+systemctl enable --now docker
+
+# Environment variables for the container (only root can read the file)
+cat > /etc/app.env <<'APPENV'
+%{ for key, value in env ~}
+${key}=${value}
+%{ endfor ~}
+APPENV
+echo "WORKERS=$(nproc)" >> /etc/app.env
+chmod 600 /etc/app.env
+
+# Script that logs in to ECR, pulls the image and runs it
+cat > /usr/local/bin/run-app.sh <<'RUNAPP'
+#!/bin/bash
+set -e
+aws ecr get-login-password --region ${region} | docker login --username AWS --password-stdin ${registry}
+docker pull ${image}
+docker rm -f app || true
+exec docker run --rm --name app --network host --env-file /etc/app.env ${image} ${command}
+RUNAPP
+chmod +x /usr/local/bin/run-app.sh
+
+# systemd runs the script and retries every 20 seconds.
+# That is why you can push the image after `terraform apply`: until it exists the pull
+# fails and systemd just tries again. It also restarts the container if it crashes.
+cat > /etc/systemd/system/app.service <<'UNIT'
+[Unit]
+Description=App container
+After=docker.service
+Requires=docker.service
+
+[Service]
+ExecStart=/usr/local/bin/run-app.sh
+Restart=always
+RestartSec=20
+
+[Install]
+WantedBy=multi-user.target
+UNIT
+
+systemctl daemon-reload
+systemctl enable --now app.service

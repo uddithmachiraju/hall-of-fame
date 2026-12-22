@@ -1,0 +1,16 @@
+#!/bin/bash
+set -ex
+
+# Install and start Docker
+dnf install -y docker
+systemctl enable --now docker
+
+# Run MongoDB. Data is kept in /opt/mongo-data. The user is created on the first start.
+mkdir -p /opt/mongo-data
+docker run -d --name mongo --restart unless-stopped \
+  --network host \
+  -v /opt/mongo-data:/data/db \
+  -e MONGO_INITDB_ROOT_USERNAME=hof_app \
+  -e MONGO_INITDB_ROOT_PASSWORD=${password} \
+  public.ecr.aws/docker/library/mongo:7.0.14 \
+  mongod --auth --bind_ip_all
