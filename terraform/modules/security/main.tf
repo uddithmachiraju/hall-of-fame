@@ -13,6 +13,14 @@ resource "aws_security_group" "alb_sg" {
     cidr_blocks = var.client_cidr_blocks
   }
 
+  # Allow HTTP from the Locust load-generator
+  ingress {
+    from_port       = 80
+    to_port         = 80
+    protocol        = "tcp"
+    security_groups = [aws_security_group.loadgen_sg.id]
+  }
+
   # Allow all outbound traffic
   egress {
     from_port   = 0
