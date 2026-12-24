@@ -25,10 +25,13 @@ locals {
     ENV             = "production"
     JWT_SECRET_KEY  = random_password.jwt.result
     MONGO_URI       = module.mongodb.connection_uri
+    MONGO_USER      = ""
+    MONGO_PASSWORD  = ""
     REDIS_URL       = module.redis.url
-    SMTP_USERNAME   = "unused"
-    SMTP_PASSWORD   = "unused"
-    SMTP_FROM_EMAIL = "unused@example.com"
+    REDIS_PASSWORD  = ""
+    SMTP_USERNAME   = var.smtp_username
+    SMTP_PASSWORD   = var.smtp_password
+    SMTP_FROM_EMAIL = var.smtp_from_email
   }
 }
 
@@ -137,7 +140,7 @@ module "worker" {
   instance_profile_name = module.iam.instance_profile_name
   region                = var.region
   image                 = local.image
-  command               = "python -m src.worker"
+  command               = "python -m src.worker.redis_worker"
   env                   = local.app_env
   min_size              = 1
   max_size              = 1

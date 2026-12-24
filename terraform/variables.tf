@@ -70,3 +70,20 @@ variable "worker_instance_type" {
   type        = string
   default     = "c6i.large"
 }
+
+
+# SMTP variables
+variable "smtp_username" {
+  description = "SMTP username for sending emails"
+  type        = string
+}
+
+variable "smtp_password" {
+  description = "SMTP password for sending emails"
+  type        = string
+}
+
+variable "smtp_from_email" {
+  description = "SMTP from email for sending emails"
+  type        = string
+}

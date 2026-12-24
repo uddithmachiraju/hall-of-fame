@@ -24,7 +24,7 @@ resource "aws_security_group" "alb_sg" {
 
 
 # Security Group for the backend instances
-resource "aws_security_group" "backend_sb" {
+resource "aws_security_group" "backend_sg" {
   name        = "${var.name_prefix}-backend-sg"
   description = "Security group for backend instances"
   vpc_id      = var.vpc_id

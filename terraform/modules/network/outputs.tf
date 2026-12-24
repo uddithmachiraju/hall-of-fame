@@ -1,5 +1,5 @@
 output "vpc_id" {
-  value = aws_vpc.hof-vpc.id
+  value = aws_vpc.hof_vpc.id
 }
 
 output "public_subnet_ids" {
