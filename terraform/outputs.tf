@@ -26,3 +26,11 @@ output "push_image" {
     docker push ${local.image}
   EOT
 }
+
+output "locust_instance_id" {
+  value = module.load_test.instance_id
+}
+
+output "locust_public_ip" {
+  value = module.load_test.public_ip
+}

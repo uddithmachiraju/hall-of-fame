@@ -1,13 +1,13 @@
 import csv
+import os
 import random
 import secrets
 from datetime import datetime, timezone
 from pathlib import Path
 
+from motor.motor_asyncio import AsyncIOMotorClient
 from passlib.context import CryptContext
 from pymongo.errors import BulkWriteError
-
-from src.db.mongo_db import get_db
 
 TOTAL_USERS = 1000
 BATCH_SIZE = 1000
@@ -83,14 +83,20 @@ async def export_users_to_csv(db, plain_password: str, output_path: Path = CSV_O
 
 async def main():
     """Seeds the users, then exports them to a CSV for load testing."""
-    db = await get_db()
+    mongo_uri = os.environ.get("MONGO_URI")
+    if not mongo_uri:
+        raise RuntimeError("MONGO_URI environment variable must be set")
 
-    plain_password = secrets.token_urlsafe(12)
-    password_hash = hash_password(plain_password)
+    client = AsyncIOMotorClient(mongo_uri, tz_aware=True)
+    try:
+        db = client.get_default_database()
+        plain_password = secrets.token_urlsafe(12)
+        password_hash = hash_password(plain_password)
 
-    print(f"Password for all users: {plain_password}")
-    print(f"Users inserted: {await insert_users(db, password_hash)}")
-    print(f"Rows exported to {CSV_OUTPUT_PATH}: {await export_users_to_csv(db, plain_password)}")
+        print(f"Users inserted: {await insert_users(db, password_hash)}")
+        print(f"Rows exported to {CSV_OUTPUT_PATH}: {await export_users_to_csv(db, plain_password)}")
+    finally:
+        client.close()
 
 
 if __name__ == "__main__":

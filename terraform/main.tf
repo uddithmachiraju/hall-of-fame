@@ -23,6 +23,7 @@ locals {
   # Environment variables for the backend and the worker
   app_env = {
     ENV             = "production"
+    APP_BASE_URL    = module.alb.dns_name
     JWT_SECRET_KEY  = random_password.jwt.result
     MONGO_URI       = module.mongodb.connection_uri
     MONGO_USER      = ""
@@ -144,4 +145,16 @@ module "worker" {
   env                   = local.app_env
   min_size              = 1
   max_size              = 1
+}
+
+
+module "load_test" {
+  source = "./modules/load_test"
+
+  name_prefix       = var.name_prefix
+  ami_id            = data.aws_ami.al2023.id
+  instance_type     = "c6i.2xlarge"
+  key_name          = var.key_name
+  subnet_id         = module.network.public_subnet_ids[0]
+  security_group_id = module.security.loadgen_sg_id
 }

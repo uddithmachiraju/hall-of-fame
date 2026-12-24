@@ -13,3 +13,7 @@ output "redis_sg_id" {
 output "mongo_sg_id" {
   value = aws_security_group.mongo_sg.id
 }
+
+output "loadgen_sg_id" {
+  value = aws_security_group.loadgen_sg.id
+}

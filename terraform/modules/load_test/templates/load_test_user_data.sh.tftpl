@@ -1,0 +1,16 @@
+#!/bin/bash
+set -euo pipefail
+
+dnf install -y git python3.11 python3.11-pip
+
+python3.11 -m venv /opt/venv
+/opt/venv/bin/pip install --upgrade pip
+/opt/venv/bin/pip install motor pymongo 'passlib[bcrypt]' 'locust==2.45.0'
+
+mkdir -p /opt/hof-loadtest
+git clone --depth 1 --branch main \
+  https://github.com/uddithmachiraju/hall-of-fame.git \
+  /opt/hof-loadtest/repo
+mkdir -p /opt/hof-loadtest/backend
+cp -a /opt/hof-loadtest/repo/backend/tests /opt/hof-loadtest/backend/
+chown -R ec2-user:ec2-user /opt/hof-loadtest
