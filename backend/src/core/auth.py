@@ -2,7 +2,6 @@ from datetime import datetime, timedelta, timezone
 from typing import Annotated, Any, Callable, Literal
 from uuid import uuid4
 
-from bson import ObjectId
 from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from jose import JWTError, jwt  # type: ignore
@@ -12,7 +11,7 @@ from src.config.logging import get_logger
 from src.config.settings import settings
 from src.core.redis import get_redis_client
 from src.db.mongo_db import get_db
-from src.utils.cache import _get_cache_or_load, get_cached_player
+from src.utils.cache import get_cached_player
 
 bearer_scheme = HTTPBearer(auto_error=False)
 logger = get_logger(__name__)

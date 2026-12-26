@@ -2,15 +2,17 @@ import asyncio
 import json
 import signal
 from datetime import datetime
-from pymongo.errors import PyMongoError
+
 from motor.motor_asyncio import AsyncIOMotorDatabase
 from pymongo import UpdateOne
+from pymongo.errors import PyMongoError
 from redis import ResponseError
 from redis.asyncio import Redis
 from redis.exceptions import RedisError
 from redis.typing import XReadGroupResponse
-from src.config.telemetry import configure_telemetry
+
 from src.config.logging import get_logger, setup_logging
+from src.config.telemetry import configure_telemetry
 from src.core.deps_container import get_tracer
 from src.core.redis import close_redis_client, get_redis_client
 from src.db.mongo_db import close_db, get_db
@@ -97,7 +99,6 @@ async def save(redis: Redis, db: AsyncIOMotorDatabase, stream: str, entries: lis
                 await db.events.update_many(
                     {"event_id": {"$in": [e["event_id"] for e in pending]}}, {"$set": {"scored": True}}
                 )
-
 
     # Acknowledge the processed entries and delete them from the stream
     await redis.xack(stream, "event-writers", *done)

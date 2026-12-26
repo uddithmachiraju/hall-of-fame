@@ -41,6 +41,17 @@ data "aws_availability_zones" "available" {
   state = "available"
 }
 
+# Allocate a static Elastic IP address for the load testing instance
+resource "aws_eip" "load_test" {
+  domain = "vpc"
+}
+
+# Associate the Elastic IP with the load testing EC2 instance
+resource "aws_eip_association" "load_test" {
+  instance_id   = module.load_test.instance_id
+  allocation_id = aws_eip.load_test.id
+}
+
 # Network module (VPC, subnets, and internet gateway)
 module "network" {
   source = "./modules/network"
@@ -56,6 +67,7 @@ module "security" {
   name_prefix        = var.name_prefix
   vpc_id             = module.network.vpc_id
   client_cidr_blocks = var.client_cidr_blocks
+  loadgen_public_ip = aws_eip.load_test.public_ip
 }
 
 # Application Load Balancer module

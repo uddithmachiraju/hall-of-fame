@@ -10,3 +10,7 @@ variable "vpc_id" {
 variable "client_cidr_blocks" {
   type = list(string)
 }
+
+variable "loadgen_public_ip" {
+  type = string
+}

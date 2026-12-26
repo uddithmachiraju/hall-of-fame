@@ -30,7 +30,7 @@ if not ttl or ttl <= 0 then
     return redis.error_reply("Invalid idempotency TTL")
 end
 
-if not delta or delta < 0 then
+if not delta or delta <= 0 then
     return redis.error_reply("Invalid points")
 end
 
