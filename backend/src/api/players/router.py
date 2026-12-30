@@ -1,7 +1,7 @@
-from fastapi import APIRouter, Depends, status
+from fastapi import APIRouter, Depends, Request, status
 from motor.motor_asyncio import AsyncIOMotorDatabase
 from redis.asyncio import Redis
-
+from src.core.rate_limiter import limiter, user_key
 from src.core.auth import require_role
 from src.core.redis import get_redis_client
 from src.db.mongo_db import get_db
@@ -12,7 +12,9 @@ router = APIRouter()
 
 
 @router.post("/scores", response_model=SubmitScoreResponse, status_code=status.HTTP_202_ACCEPTED)
+@limiter.limit("60/minute", key_func=user_key)
 async def add_score(
+    request: Request,
     score_request: SubmitScoreRequest,
     db: AsyncIOMotorDatabase = Depends(get_db),
     redis: Redis = Depends(get_redis_client),
