@@ -23,7 +23,7 @@ locals {
   # Environment variables for the backend and the worker
   app_env = {
     ENV             = "production"
-    APP_BASE_URL    = module.alb.dns_name
+    APP_BASE_URL    = "http://${module.alb.dns_name}"
     JWT_SECRET_KEY  = random_password.jwt.result
     MONGO_URI       = module.mongodb.connection_uri
     MONGO_USER      = ""
@@ -67,7 +67,7 @@ module "security" {
   name_prefix        = var.name_prefix
   vpc_id             = module.network.vpc_id
   client_cidr_blocks = var.client_cidr_blocks
-  loadgen_public_ip = aws_eip.load_test.public_ip
+  loadgen_public_ip  = aws_eip.load_test.public_ip
 }
 
 # Application Load Balancer module

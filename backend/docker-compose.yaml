@@ -79,19 +79,9 @@ services:
       - "127.0.0.1:27017:27017"
     volumes:
       - mongo_data:/data/db
+    entrypoint: ["bash", "-c", "openssl rand -base64 756 > /data/keyfile && chmod 400 /data/keyfile && chown mongodb:mongodb /data/keyfile && exec docker-entrypoint.sh mongod --auth --bind_ip_all --replSet rs0 --keyFile /data/keyfile"]
     healthcheck:
-      test:
-        - CMD
-        - mongosh
-        - --quiet
-        - --username
-        - ${MONGO_USER}
-        - --password
-        - ${MONGO_PASSWORD}
-        - --authenticationDatabase
-        - admin
-        - --eval
-        - db.adminCommand('ping').ok
+      test: ["CMD", "mongosh", "--quiet", "--username", "${MONGO_USER}", "--password", "${MONGO_PASSWORD}", "--authenticationDatabase", "admin", "--eval", "try { rs.status() } catch (e) { rs.initiate({_id: 'rs0', members: [{_id: 0, host: 'mongo:27017'}]}) } quit(db.hello().isWritablePrimary ? 0 : 1)"]
       interval: 10s
       timeout: 10s
       retries: 10

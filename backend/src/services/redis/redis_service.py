@@ -88,7 +88,7 @@ class RedisServer:
             raise HTTPException(status_code=400, detail="Invalid score points.")
 
         # Prepare keys and arguments for the Lua script
-        marker_key = f"lb:idem:{event_id}"
+        marker_key = f"lb:idem:{game_id}:{player_id}:{event_id}"
         stream_key = f"lb:events:{game_id}"
 
         keys = [
